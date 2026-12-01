@@ -18,6 +18,7 @@ v1(Phase 1~5)에서 시작한 스택에 이후 Phase에서 추가한 도구를 �
 - Spring Boot 4.1.1, Gradle(Groovy DSL), Java 21
 - Spring Data JPA + Hibernate, QueryDSL
 - H2: v1은 in-memory, Phase 12부터 파일 모드(`backend/data/`). 테스트와 E2E는 in-memory
+- MySQL 8.4 (Phase 48): 로컬 실행, 백엔드 테스트(Testcontainers), E2E 모두 MySQL. H2는 제거
 - Lombok (`@Getter`, `@NoArgsConstructor(access = PROTECTED)`, `@RequiredArgsConstructor`. 엔티티는 setter 없이 생성자와 도메인 메서드로만 변경)
 - Bean Validation (`spring-boot-starter-validation`)
 - CORS: `WebMvcConfigurer`로 `http://localhost:3000` 허용
@@ -1515,6 +1516,57 @@ v4까지 끝난 뒤 백엔드 코드를 정리한다. `CLAUDE.md` 관례 위반�
 - 브라우저에서 일부러 오류를 내면 메시지, 페이지, 브라우저와 함께 대시보드에 나타난다.
 - Loki에 저장된 이벤트에 토큰, 이메일, URL 쿼리가 없다.
 - 주소를 설정하지 않으면 수집 요청이 나가지 않고, `npm run lint`, `npm test`, `npm run build`, E2E가 통과한다.
+
+---
+
+## Phase 48 — MySQL 전환
+**목표**: 로컬 실행 DB를 H2 파일 DB에서 MySQL로 바꾸고, 접속 정보는 로컬 기본값 + 환경변수 주입으로 관리한다.
+
+### 구성
+- 저장소의 `docker-compose.yml`에 MySQL 서비스를 두지 않고, PC에서 여러 프로젝트가 함께 쓰는 공용 MySQL(`localhost:3306`)을 DB 이름으로 나눠 쓴다
+  - 공용 MySQL은 `mysql:8.4`, 문자셋 `utf8mb4`, 콜레이션 `utf8mb4_0900_ai_ci`, 서버 시간대 UTC로 준비한다
+  - 앱 DB `reminder`와 E2E용 DB `reminder_e2e`, 앱 전용 계정 `reminder`(`reminder-local-pw`)를 만들고, 계정에는 두 DB에만 권한을 준다
+  - 공용 MySQL 설정 예시와 DB·계정 생성 SQL을 `README.md`에 적는다
+
+### 백엔드
+- `build.gradle`
+  - `runtimeOnly 'com.mysql:mysql-connector-j'` 추가
+  - `spring-boot-h2console`, `com.h2database:h2` 제거 (테스트 의존성 포함)
+  - `testImplementation 'org.testcontainers:testcontainers-mysql'` 추가
+- `application.yml`
+  - `spring.datasource`: `url: ${DB_URL:jdbc:mysql://localhost:3306/reminder}`, `username: ${DB_USERNAME:reminder}`, `password: ${DB_PASSWORD:reminder-local-pw}`, 드라이버 `com.mysql.cj.jdbc.Driver`
+  - `spring.jpa.properties.hibernate.jdbc.time_zone: UTC`로 `Instant`를 UTC로 저장한다
+  - `spring.h2.console` 설정과 `app.logging.http.excluded-paths`의 H2 콘솔 경로를 지운다
+- H2 콘솔 관련 코드·테스트를 정리한다 (`HttpLoggingFilterH2Console*Test` 등). 요청 로그 제외 경로 기능 자체는 유지하고, 제외 경로가 비어 있어도 동작하는지 확인한다
+- `SecurityConfig` 등에 H2 콘솔용 예외(프레임 허용, CSRF 제외, 경로 허용)가 있으면 함께 지운다
+- 테스트: `src/test/resources/application.properties`의 H2 in-memory URL을 Testcontainers MySQL로 바꾼다
+  - 테스트 JVM 하나에서 `mysql:8.4` 컨테이너 하나를 띄워 모든 `@SpringBootTest` 컨텍스트가 함께 쓴다 (컨텍스트마다 새로 띄우지 않는다)
+  - 로컬 `DB_URL` 등 환경변수나 docker compose MySQL에 영향을 받지 않도록, 테스트 접속 정보는 컨테이너에서만 가져온다
+  - `@Transactional` 롤백 테스트와 `@AfterEach`로 정리하는 커밋 시점 테스트가 서로의 데이터에 영향을 주지 않는지 확인한다
+  - Docker가 없으면 백엔드 테스트를 실행할 수 없다. 지금 Redis 테스트처럼 건너뛰지 않고 실패로 드러낸다
+
+### 호환성 확인
+- 테이블·컬럼 이름이 MySQL 예약어와 겹치지 않는지 확인한다 (`users`, `list_member`, `day_of_week` 등)
+- `Instant` 컬럼이 `datetime(6)`으로 만들어지고, 저장한 값이 밀리초 이하까지 그대로 읽히는지 확인한다
+- 유니크 제약 위반과 `@Version` 낙관적 락 충돌을 검증하는 기존 테스트가 MySQL에서도 같은 예외로 통과하는지 확인한다
+- QueryDSL 조회(스마트 리스트, 검색, 태그 필터)가 같은 결과를 내는지 화면에서 확인한다. 문자열 비교의 대소문자 구분이 H2와 다르면 의도한 동작인지 판단한다
+
+### E2E·CI
+- `e2e/playwright.config.ts`의 백엔드 실행 인자를 `jdbc:mysql://localhost:3306/reminder_e2e`로 바꾸고, 실행마다 깨끗한 상태에서 시작하도록 `--spring.jpa.hibernate.ddl-auto=create-drop`을 준다
+- CI의 E2E job(`e2e-essential`, `e2e-supplementary`)에 `mysql:8.4` 서비스 컨테이너를 붙이고, `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`를 환경변수로 주입한다 (`reminder_e2e` DB를 만들고 헬스 체크가 통과한 뒤 시작)
+- 백엔드 테스트 job은 Testcontainers가 MySQL을 띄우므로 서비스 컨테이너 없이 실행한다 (`ubuntu-latest`의 Docker 사용). 실행 시간이 늘어나는지 확인한다
+
+### 문서
+- `README.md`: 기술 스택의 DB, 사전 준비(공용 MySQL 설정과 DB·계정 생성 SQL), 접속 정보 표와 환경변수, 데이터 초기화 방법(프로젝트 DB만 삭제 후 재생성), H2 콘솔·in-memory 테스트 안내 삭제, 백엔드 테스트에 Docker 필요, 서버 이중화 실행 예시를 MySQL 기준으로 고친다
+- `CLAUDE.md`: DB 접속 정보는 환경변수 + 로컬 기본값으로 두고, 로컬 기본값에는 다른 곳에서 쓰는 비밀번호를 넣지 않는다. 백엔드 테스트는 H2가 아니라 Testcontainers MySQL에서 실행한다
+
+### 완료 기준
+- 공용 MySQL에 DB·계정을 준비한 뒤 환경변수 없이 백엔드를 실행하면 MySQL에 테이블이 만들어지고, 회원가입부터 리스트 공유·반복 일정까지 화면 기능이 동작한다.
+- 서버를 재시작해도 데이터가 유지되고, 한글·이모지 제목과 마감 시각(UTC)이 그대로다.
+- `DB_URL` 등을 주면 그 값으로 접속하고, 잘못된 값을 주면 기동이 실패한다.
+- `/h2-console`이 응답하지 않고, MySQL을 끄면 readiness가 DOWN이 된다.
+- 프로젝트에 H2 의존성과 `jdbc:h2` 설정이 남아 있지 않다.
+- 백엔드 테스트가 Testcontainers MySQL에서 로컬과 CI 모두 통과하고, `npm run e2e`(로컬과 CI)가 통과한다.
 
 ---
 

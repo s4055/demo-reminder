@@ -1115,3 +1115,46 @@
 - [x] 일부러 낸 오류가 메시지·페이지·브라우저와 함께 표시되는지 확인
 - [x] Loki 이벤트에 토큰·이메일·URL 쿼리가 없는지 확인
 - [x] 주소 미설정 시 수집 요청 없음 확인, `npm run lint`·`npm test`·`npm run build`·`npm run e2e` 통과
+
+## Phase 48 — MySQL 전환
+
+### 구성
+
+- [x] 공용 MySQL(`localhost:3306`, `mysql:8.4`, `utf8mb4`, UTC) 사용, 저장소 `docker-compose.yml`에서 MySQL 서비스 제거
+- [x] 공용 MySQL에 `reminder`·`reminder_e2e` DB와 두 DB에만 권한이 있는 앱 전용 계정 `reminder` 준비, 생성 SQL을 `README.md`에 기록
+
+### 백엔드
+
+- [x] `build.gradle`: `mysql-connector-j`·`testcontainers-mysql` 추가, `spring-boot-h2console`·`h2` 제거(테스트 포함)
+- [x] `application.yml`: `DB_URL`·`DB_USERNAME`·`DB_PASSWORD` 환경변수와 로컬 기본값, `hibernate.jdbc.time_zone: UTC`
+- [x] H2 콘솔 설정·보안 예외·요청 로그 제외 경로 제거, 관련 테스트 정리
+- [x] 테스트 설정을 Testcontainers MySQL로 변경 (JVM당 컨테이너 하나 공유, 로컬 환경변수와 분리)
+- [x] `@Transactional` 테스트와 커밋 시점 테스트 사이 데이터 간섭 없음 확인
+
+### 호환성 확인
+
+- [x] 테이블·컬럼 이름의 MySQL 예약어 충돌 없음
+- [x] `Instant` 컬럼 `datetime(6)`, 저장·조회 값 일치
+- [x] 유니크 제약 위반, `@Version` 낙관적 락 충돌 기존 테스트가 MySQL에서 통과
+- [x] QueryDSL 조회(스마트 리스트, 검색, 태그 필터) 결과 확인
+
+### E2E·CI
+
+- [x] `e2e/playwright.config.ts`: `reminder_e2e` DB, `ddl-auto=create-drop`
+- [x] CI E2E job(필수·보조)에 MySQL 서비스 컨테이너와 DB 환경변수 추가
+- [x] CI 백엔드 테스트 job이 Testcontainers MySQL로 통과 (실행 시간 확인)
+
+### 문서
+
+- [x] `README.md`: 기술 스택, MySQL 실행·접속 정보·환경변수, 데이터 초기화, H2 안내 삭제, 백엔드 테스트에 Docker 필요, 서버 이중화 예시 수정
+- [x] `CLAUDE.md`: DB 접속 정보 관례 (환경변수 + 로컬 기본값, 재사용 비밀번호 금지), 백엔드 테스트는 Testcontainers MySQL
+
+### 완료 기준 검증
+
+- [x] 환경변수 없이 백엔드 실행 시 MySQL에 테이블 생성, 화면 기능 동작 확인
+- [x] 재시작 후 데이터 유지, 한글·이모지 제목과 마감 시각 유지 확인
+- [x] 환경변수로 접속 정보 변경, 잘못된 값이면 기동 실패 확인
+- [x] `/h2-console` 미응답, MySQL 중지 시 readiness DOWN 확인
+- [x] 프로젝트에 H2 의존성과 `jdbc:h2` 설정이 남아 있지 않음 확인
+- [x] 백엔드 테스트(Testcontainers MySQL), 로컬 `npm run e2e` 통과
+- [x] PR CI에서 백엔드 테스트·E2E(필수·보조) 통과

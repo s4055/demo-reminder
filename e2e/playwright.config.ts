@@ -4,7 +4,7 @@ const isCI = !!process.env.CI
 const gradlew = process.platform === "win32" ? ".\\gradlew.bat" : "./gradlew"
 const backendArgs = [
   "--server.port=8080",
-  "--spring.datasource.url=jdbc:h2:mem:e2e",
+  "--spring.jpa.hibernate.ddl-auto=create-drop",
   "--app.auth.login-attempt.max-failures-per-ip=1000",
   "--app.jwt.access-token-ttl=30s",
 ].join(" ")
@@ -34,6 +34,9 @@ export default defineConfig({
     {
       command: `${gradlew} bootRun --args="${backendArgs}"`,
       cwd: "../backend",
+      env: {
+        DB_URL: process.env.DB_URL ?? "jdbc:mysql://localhost:3306/reminder_e2e",
+      },
       url: "http://localhost:8080/api/auth/me",
       reuseExistingServer: !isCI,
       timeout: 300_000,

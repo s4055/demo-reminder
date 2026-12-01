@@ -103,6 +103,25 @@ jobs:
   e2e-essential:
     name: E2E essential
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        ports:
+          - 3306:3306
+        env:
+          MYSQL_DATABASE: reminder_e2e
+          MYSQL_USER: reminder
+          MYSQL_PASSWORD: e2e-ci-pw
+          MYSQL_ROOT_PASSWORD: e2e-ci-root-pw
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -u reminder -pe2e-ci-pw"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DB_URL: jdbc:mysql://localhost:3306/reminder_e2e
+      DB_USERNAME: reminder
+      DB_PASSWORD: e2e-ci-pw
     defaults:
       run:
         working-directory: e2e
@@ -152,6 +171,25 @@ jobs:
   e2e-supplementary:
     name: E2E supplementary
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        ports:
+          - 3306:3306
+        env:
+          MYSQL_DATABASE: reminder_e2e
+          MYSQL_USER: reminder
+          MYSQL_PASSWORD: e2e-ci-pw
+          MYSQL_ROOT_PASSWORD: e2e-ci-root-pw
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -u reminder -pe2e-ci-pw"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DB_URL: jdbc:mysql://localhost:3306/reminder_e2e
+      DB_USERNAME: reminder
+      DB_PASSWORD: e2e-ci-pw
     defaults:
       run:
         working-directory: e2e

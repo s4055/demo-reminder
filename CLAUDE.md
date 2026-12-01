@@ -78,6 +78,12 @@
 - 메트릭 태그에는 이메일, IP, 사용자 ID, 토큰 같은 민감한 값과, 요청마다 달라져 값이 계속 늘어나는 고유 값을 넣지 않는다. 태그 값은 `scope`(`email`, `ip`)처럼 정해진 몇 개로 제한하고, 경로는 `/api/reminders/{id}` 같은 템플릿으로 남긴다.
 - 인증·보안 메트릭은 `security.AuthMetrics`를 통해 서비스·보안 계층에서만 기록한다. 도메인은 Micrometer에 의존하지 않는다. 카운터는 `AuthMetrics` 생성 시점에 미리 등록해 기동 직후부터 0으로 노출한다.
 
+### DB
+
+- DB는 MySQL이다. 접속 정보는 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 환경변수로 받고, `application.yml`에는 로컬 공용 MySQL(`localhost:3306`)용 기본값만 둔다. 로컬 기본값에는 다른 곳에서 쓰는 비밀번호를 넣지 않는다.
+- 로컬 MySQL은 저장소 밖의 공용 MySQL을 DB 이름(`reminder`, `reminder_e2e`)으로 나눠 쓰며, 이 저장소의 `docker-compose.yml`에 MySQL 서비스를 두지 않는다. 로컬 MySQL 설정(계정, 문자셋, 시간대, E2E용 DB)을 바꾸면 `README.md`의 공용 MySQL 준비 방법과 CI의 E2E MySQL 서비스를 함께 맞춘다.
+- H2를 다시 들이지 않는다. 백엔드 테스트도 Testcontainers MySQL(`src/test/resources/application.properties`의 `jdbc:tc:mysql`)에서 실행한다.
+
 ### API 명세
 
 - API를 추가하거나 변경할 때는 `backend/openapi.yml`도 같은 작업 안에서 함께 갱신한다.
