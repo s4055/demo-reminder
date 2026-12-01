@@ -1142,7 +1142,7 @@
 
 - [x] `e2e/playwright.config.ts`: `reminder_e2e` DB, `ddl-auto=create-drop`
 - [x] CI E2E job(필수·보조)에 MySQL 서비스 컨테이너와 DB 환경변수 추가
-- [ ] CI 백엔드 테스트 job이 Testcontainers MySQL로 통과 (실행 시간 확인)
+- [x] CI 백엔드 테스트 job이 Testcontainers MySQL로 통과 (실행 시간 확인)
 
 ### 문서
 
@@ -1157,4 +1157,4 @@
 - [x] `/h2-console` 미응답, MySQL 중지 시 readiness DOWN 확인
 - [x] 프로젝트에 H2 의존성과 `jdbc:h2` 설정이 남아 있지 않음 확인
 - [x] 백엔드 테스트(Testcontainers MySQL), 로컬 `npm run e2e` 통과
-- [ ] PR CI에서 백엔드 테스트·E2E(필수·보조) 통과
+- [x] PR CI에서 백엔드 테스트·E2E(필수·보조) 통과
