@@ -540,3 +540,47 @@ v8까지는 서비스가 정상인지 요청 로그와 사람의 확인으로만
 - Prometheus 알림 규칙의 문법 검사와 단위 테스트가 CI에서 실행되고, Prometheus·Grafana 알림 화면에서 규칙이 보인다.
 - 화면에서 JS 오류가 나면 Grafana에서 오류 메시지, 페이지, 브라우저를 확인할 수 있고, 페이지별 Web Vitals가 보인다. 수집한 데이터에 토큰과 이메일이 없다.
 - `NEXT_PUBLIC_FARO_URL`이 없으면 수집 요청을 보내지 않고, 기존 백엔드·프론트엔드·E2E 테스트가 그대로 통과한다.
+
+## 18. v10 범위 (MySQL 전환)
+
+v9까지는 H2 파일 DB(`backend/data/`)에 데이터를 저장했다. v10에서는 로컬 실행 DB를 MySQL로 바꿔 실제 서비스에 가까운 환경에서 개발한다.
+연습 프로젝트이므로 로컬 접속 정보는 저장소에 기본값으로 두고, 다른 환경(개발 서버, CI)에서는 환경변수로 주입받아 덮어쓴다.
+사용자에게 보이는 기능과 API는 바꾸지 않는다. 세부 계획은 `plan.md` Phase 48, 체크리스트는 `tasks.md`를 따른다.
+
+### In-Scope
+- **로컬 MySQL**: 저장소에 MySQL 서비스를 두지 않고, PC의 공용 MySQL 8.4(`localhost:3306`)를 DB 이름(`reminder`, `reminder_e2e`)으로 나눠 쓴다. 공용 MySQL 준비 방법(설정, DB·계정 생성 SQL)은 `README.md`에 적는다
+- **접속 정보 주입**: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 환경변수로 받고, 없으면 로컬 기본값을 쓴다 (`JWT_SECRET`, `REDIS_HOST`와 같은 방식)
+- **앱 전용 계정**: `root`가 아닌 앱 전용 계정(`reminder`)으로 접속한다
+- **H2 제거**: 실행과 테스트 모두에서 H2(파일·in-memory)를 쓰지 않는다. H2 의존성, H2 콘솔, 관련 설정과 문서를 걷어낸다
+- **백엔드 테스트**: Testcontainers로 띄운 MySQL에서 실행해 운영 DB와 같은 방언·제약으로 검증한다
+- **E2E·CI**: E2E는 MySQL에 대해 실행하고, CI E2E job에 MySQL 서비스 컨테이너를 붙인다
+
+### Out-of-Scope (v10)
+- 기존 H2 데이터 이전 (로컬 데이터는 새로 만든다)
+- 스키마 마이그레이션 도구(Flyway, Liquibase) 도입. 스키마는 지금처럼 `ddl-auto: update`로 관리한다
+- 개발·운영 서버 구성, 비밀 관리 도구(Vault, Secrets Manager), 읽기 전용 복제본, DB 백업
+- MySQL 서버 메트릭(mysqld_exporter)
+
+### 설정 추가
+| 환경변수 | 기본값(로컬) | 설명 |
+|---|---|---|
+| `DB_URL` | `jdbc:mysql://localhost:3306/reminder` | JDBC URL |
+| `DB_USERNAME` | `reminder` | 앱 전용 계정 |
+| `DB_PASSWORD` | `reminder-local-pw` | 로컬 전용 비밀번호. 다른 곳에서 쓰는 비밀번호를 넣지 않는다 |
+
+- 로컬 MySQL은 여러 프로젝트가 함께 쓰는 공용 MySQL(`3306`)이며, 앱 전용 계정 `reminder`는 이 프로젝트의 DB에만 권한을 갖는다
+- 기본값은 로컬 전용이다. 저장소를 외부에 공개된 서버에 올리게 되면 기본값을 빼고 환경변수를 필수로 바꾼다
+
+### 데이터 규칙
+- 시각(`Instant`)은 UTC로 저장하고, 서버·MySQL 시간대와 상관없이 같은 값으로 읽힌다
+- 문자열은 `utf8mb4`로 저장해 한글과 이모지를 그대로 보존한다
+- 기존 제약(유니크 제약, `@Version` 낙관적 락)이 MySQL에서도 같은 동작을 한다
+
+### 성공 기준
+- 공용 MySQL에 `reminder` DB·계정을 준비한 뒤 별도 설정 없이 백엔드를 실행하면 MySQL에 테이블이 만들어지고 화면 기능이 모두 동작한다.
+- 서버를 재시작해도 데이터가 유지되고, 한글·이모지 제목과 마감 시각이 바뀌지 않는다.
+- 환경변수로 접속 정보를 주면 기본값 대신 그 값으로 접속한다.
+- H2 의존성·콘솔·설정이 프로젝트에서 사라지고(테스트 포함), `/h2-console`은 응답하지 않는다.
+- readiness가 MySQL 상태를 반영한다 (MySQL을 끄면 DOWN).
+- 백엔드 테스트가 MySQL(Testcontainers)에서 로컬·CI 모두 통과한다. 백엔드 테스트에는 Docker가 필요하다.
+- `npm run e2e`(로컬·CI)가 통과한다.

@@ -17,7 +17,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "app.logging.http.excluded-paths=/actuator,/h2-console")
+@SpringBootTest(properties = "app.logging.http.excluded-paths=/actuator,/internal")
 @ExtendWith(OutputCaptureExtension.class)
 class HttpLoggingFilterExcludedPathsTest {
 
@@ -27,7 +27,7 @@ class HttpLoggingFilterExcludedPathsTest {
     @Test
     @DisplayName("제외 경로로 설정한 모든 경로의 요청은 로깅하지 않고 원래 요청을 그대로 넘긴다")
     void passesEveryExcludedPathThroughWithoutLogging(CapturedOutput output) throws Exception {
-        for (String uri : List.of("/actuator", "/actuator/health", "/h2-console/login.do")) {
+        for (String uri : List.of("/actuator", "/actuator/health", "/internal/jobs")) {
             MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
             MockHttpServletResponse response = new MockHttpServletResponse();
             List<Object> passed = new ArrayList<>();

@@ -17,22 +17,69 @@ Apple Reminders의 핵심 사용 경험(리스트, 리마인더, 완료 처리, 
 
 | 구분 | 스택 |
 |---|---|
-| 백엔드 | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, H2(파일 모드), Lombok, Actuator·Micrometer(Prometheus) |
+| 백엔드 | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, MySQL 8.4, Lombok, Actuator·Micrometer(Prometheus) |
 | 프론트엔드 | Next.js(App Router), TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, React Hook Form, date-fns |
 
 ## 사전 준비
 
 - JDK 21
 - Node.js 24 (`frontend/package.json`, `e2e/package.json`의 Volta 설정 기준)
+- 공용 MySQL 8.4 (`localhost:3306`, 아래 [MySQL](#mysql-3306) 참고)
+- Docker (로컬 Redis 실행과 백엔드 테스트의 Testcontainers에 사용)
 
 ## 실행 방법
 
-백엔드와 프론트엔드를 각각 실행합니다.
+MySQL을 띄운 뒤 백엔드와 프론트엔드를 각각 실행합니다.
 
 | 구분 | 접속 주소 | 비고 |
 |---|---|---|
 | 프론트엔드 | http://localhost:3000 | 처음 접속하면 `/login`으로 이동 |
-| H2 콘솔 | http://localhost:8080/h2-console | JDBC URL `jdbc:h2:file:./data/reminderdb`, 사용자 `sa`, 비밀번호 없음 |
+| MySQL | `localhost:3306` | DB `reminder`, 사용자 `reminder`, 비밀번호 `reminder-local-pw` (로컬 전용) |
+
+### MySQL (`:3306`)
+
+이 저장소는 MySQL을 직접 띄우지 않고, PC에서 여러 프로젝트가 함께 쓰는 공용 MySQL(`localhost:3306`)에 DB 이름으로 나눠 접속합니다.
+공용 MySQL은 MySQL 8.4, 문자셋 `utf8mb4`(콜레이션 `utf8mb4_0900_ai_ci`), 서버 시간대 UTC로 준비합니다. Docker로 띄운다면 다음과 같습니다.
+
+```yaml
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: <로컬 전용 root 비밀번호>
+    volumes:
+      - mysql-shared-data:/var/lib/mysql
+
+volumes:
+  mysql-shared-data:
+```
+
+공용 MySQL에 `root`로 접속해 앱 DB `reminder`, E2E용 DB `reminder_e2e`와 앱 전용 계정 `reminder`를 한 번 만듭니다.
+
+```sql
+CREATE DATABASE reminder CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE reminder_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'reminder'@'%' IDENTIFIED BY 'reminder-local-pw';
+GRANT ALL PRIVILEGES ON reminder.* TO 'reminder'@'%';
+GRANT ALL PRIVILEGES ON reminder_e2e.* TO 'reminder'@'%';
+```
+
+- `reminder` 계정은 이 프로젝트의 두 DB에만 권한이 있어 공용 MySQL의 다른 DB를 건드리지 않습니다.
+- 데이터를 초기화하려면 공용 MySQL 전체가 아니라 이 프로젝트의 DB만 지우고 다시 만듭니다(`DROP DATABASE reminder; CREATE DATABASE reminder ...`). 스키마는 `ddl-auto: update`로 관리하므로, 엔티티 변경이 기존 데이터와 맞지 않아 기동에 실패할 때도 같은 방법으로 초기화합니다.
+- 접속 정보는 환경 변수로 바꿀 수 있고, 없으면 위 로컬 기본값을 씁니다. 로컬 기본값에는 다른 곳에서 쓰는 비밀번호를 넣지 않습니다.
+
+| 환경 변수 | 기본값 |
+|---|---|
+| `DB_URL` | `jdbc:mysql://localhost:3306/reminder` |
+| `DB_USERNAME` | `reminder` |
+| `DB_PASSWORD` | `reminder-local-pw` |
 
 ### 백엔드 (`:8080`)
 
@@ -41,12 +88,8 @@ cd backend
 ./gradlew bootRun        # Windows: gradlew.bat bootRun
 ```
 
-- 데이터는 H2 파일 DB `backend/data/reminderdb.mv.db`에 저장되어 서버를 재시작해도 유지됩니다 (Git에는 올라가지 않습니다).
-- 데이터를 초기화하려면 서버를 끄고 `backend/data/` 폴더를 지운 뒤 다시 실행합니다. 스키마는 `ddl-auto: update`로 관리하므로, 엔티티 변경이 기존 데이터와 맞지 않아 기동에 실패할 때도 같은 방법으로 초기화합니다.
-  - Phase 34(시간대 처리)에서 시각 컬럼이 `Instant`로 바뀌고 리마인더에 `timeZone` 컬럼이 추가되었습니다. 이전 버전에서 만든 로컬 DB가 있다면 `backend/data/`를 지우고 다시 실행해 새 스키마로 만듭니다.
-- 서버 기본 시간대와 관계없이 동작합니다. 시각은 UTC 기준 `Instant`로 저장·응답하고, "오늘"과 반복 일정은 브라우저가 보내는 시간대로 계산합니다(`-Duser.timezone=UTC`로 실행해도 같은 결과).
-- 테스트는 파일 DB를 건드리지 않고 in-memory DB(`jdbc:h2:mem:reminderdb`)를 사용합니다.
-- H2 콘솔: http://localhost:8080/h2-console (JDBC URL `jdbc:h2:file:./data/reminderdb`, 사용자 `sa`, 비밀번호 없음)
+- 서버 기본 시간대와 관계없이 동작합니다. 시각은 UTC 기준 `Instant`로 저장(`hibernate.jdbc.time_zone: UTC`)·응답하고, "오늘"과 반복 일정은 브라우저가 보내는 시간대로 계산합니다(`-Duser.timezone=UTC`로 실행해도 같은 결과).
+- 백엔드 테스트는 로컬 MySQL을 건드리지 않고 Testcontainers로 띄운 MySQL(`mysql:8.4`)을 사용하므로 Docker가 실행 중이어야 합니다. 테스트 JVM 하나에서 컨테이너 하나를 띄워 모든 테스트가 함께 씁니다.
 - 인증은 서버 세션 없이 JWT로 합니다. 로그인·회원가입 응답의 액세스 토큰(수명 15분)을 `Authorization: Bearer` 헤더로 보내고,
   리프레시 토큰(수명 14일)은 `refresh_token` 쿠키(`HttpOnly`, `SameSite=Lax`, `Path=/api/auth`)로 받아 `POST /api/auth/refresh`로 액세스 토큰을 재발급합니다.
   회원가입·로그인·재발급·로그아웃을 제외한 모든 API는 유효한 액세스 토큰이 필요합니다.
@@ -179,15 +222,13 @@ NEXT_PUBLIC_FARO_URL=http://localhost:12347/collect
 ### 서버 이중화 실행 (로그인 시도 기록 공유)
 
 로컬 Redis는 저장소 루트의 `docker-compose.yml`로 띄웁니다(Docker 필요). 이미 `localhost:6379`에서 Redis가 실행 중이면 그대로 사용해도 됩니다.
-H2 파일 DB는 기본적으로 한 프로세스만 열 수 있으므로, 두 서버가 같은 DB를 쓰도록 `AUTO_SERVER=TRUE`를 붙여 실행합니다.
+두 서버는 같은 MySQL에 접속합니다.
 
 ```bash
 docker compose up -d redis
 cd backend && ./gradlew bootJar
-LOGIN_ATTEMPT_STORE=redis java -jar build/libs/reminder-0.0.1-SNAPSHOT.jar --server.port=8080 \
-  "--spring.datasource.url=jdbc:h2:file:./data/reminderdb;AUTO_SERVER=TRUE"
-LOGIN_ATTEMPT_STORE=redis java -jar build/libs/reminder-0.0.1-SNAPSHOT.jar --server.port=8081 --management.server.port=8091 \
-  "--spring.datasource.url=jdbc:h2:file:./data/reminderdb;AUTO_SERVER=TRUE"
+LOGIN_ATTEMPT_STORE=redis java -jar build/libs/reminder-0.0.1-SNAPSHOT.jar --server.port=8080
+LOGIN_ATTEMPT_STORE=redis java -jar build/libs/reminder-0.0.1-SNAPSHOT.jar --server.port=8081 --management.server.port=8091
 ```
 
 두 번째 서버는 management 포트가 첫 번째 서버(`:8090`)와 겹치지 않도록 `--management.server.port=8091`로 띄웁니다.
@@ -209,7 +250,7 @@ http://localhost:3000 에서 확인할 수 있습니다. 처음에는 `/login`�
 ## 테스트 / 검사
 
 ```bash
-# 백엔드 테스트 (JUnit 5 + AssertJ, 서비스 계층은 @SpringBootTest 통합 테스트)
+# 백엔드 테스트 (JUnit 5 + AssertJ, 서비스 계층은 @SpringBootTest 통합 테스트, Docker 필요)
 cd backend && ./gradlew test
 
 # 프론트엔드 린트 / 타입 검사 / 프로덕션 빌드
@@ -219,7 +260,7 @@ cd frontend && npm run lint && npx tsc --noEmit && npm run build
 ### E2E 테스트 (Playwright)
 
 브라우저로 실제 화면을 조작해 사용자 흐름을 확인합니다. 백엔드·프론트엔드와 분리된 `e2e` 패키지이며, 시나리오는 `e2e/tests/*.spec.ts`에 있습니다.
-E2E가 프론트엔드를 띄우므로 `frontend`에서도 `npm install`이 되어 있어야 합니다.
+E2E가 프론트엔드를 띄우므로 `frontend`에서도 `npm install`이 되어 있어야 하고, 공용 MySQL(`localhost:3306`의 `reminder_e2e` DB)이 떠 있어야 합니다.
 
 ```bash
 cd e2e
@@ -235,19 +276,19 @@ npm run e2e:ui                    # 디버그용 UI 모드
 - 테스트는 **필수**(`@essential` 태그)와 **보조**(태그 없음)로 나눕니다. 필수는 실패하면 배포를 멈춰야 하는 동작으로, 서비스를 쓸 수 없게 되거나(로그인, 핵심 CRUD), 데이터가 사라지거나 덮어써지거나(삭제 범위, 동시 편집 충돌), 권한이 새는(공유 멤버 권한) 경우입니다. 그 밖의 안내 문구, 표시, 편의 기능은 보조입니다.
 
 - 서버를 미리 띄우지 않아도 `npm run e2e`가 백엔드(`bootRun`)와 프론트엔드(`npm run dev`)를 띄우고, 끝나면 종료합니다. 이미 떠 있는 서버가 있으면 재사용합니다(CI에서는 항상 새로 띄우고 프론트엔드는 `build` 후 `start`).
-- 백엔드는 인메모리 H2(`jdbc:h2:mem:e2e`)로 실행하므로 로컬 개발 DB(`backend/data/`)를 건드리지 않습니다.
+- 백엔드는 E2E용 DB `reminder_e2e`(`DB_URL`로 바꿀 수 있음)에 `ddl-auto=create-drop`으로 실행하므로, 실행마다 빈 DB에서 시작하고 로컬 개발 DB `reminder`를 건드리지 않습니다.
   모든 테스트가 같은 IP에서 실행되므로 IP 로그인 시도 한도를 1000으로 높이고(이메일 한도 5회는 그대로), 액세스 토큰 수명을 30초로 줄여 자동 재발급을 거치게 합니다.
-  이미 떠 있는 백엔드를 재사용하면 이 설정이 적용되지 않으므로, E2E 전에는 로컬 백엔드를 끄고 실행합니다.
+  이미 떠 있는 백엔드를 재사용하면 이 설정이 적용되지 않고 개발 DB에 테스트 데이터가 쌓이므로, E2E 전에는 로컬 백엔드를 끄고 실행합니다.
 - 브라우저는 Chromium, `ko-KR` 로케일, `Asia/Seoul` 시간대로 고정합니다. 실패하면 스크린샷과 trace를 남기며, 리포트는 `npx playwright show-report`로 봅니다.
 
 ### CI
 
 `master`로 향하는 PR과 `master` 푸시마다 GitHub Actions(`.github/workflows/ci.yml`)가 위 검사를 자동으로 실행합니다.
 
-- **Backend test**: JDK 21(Temurin)에서 `./gradlew test`, 성공·실패와 관계없이 테스트 리포트(HTML)와 결과(XML)를 아티팩트(`backend-test-report`)로 업로드해 건너뛴 테스트도 확인할 수 있게 함
+- **Backend test**: JDK 21(Temurin)에서 `./gradlew test`(러너의 Docker로 Testcontainers MySQL 실행), 성공·실패와 관계없이 테스트 리포트(HTML)와 결과(XML)를 아티팩트(`backend-test-report`)로 업로드해 건너뛴 테스트도 확인할 수 있게 함
 - **Frontend lint & build**: `package.json`의 Volta Node 버전에서 `npm ci` → `npm run lint` → `npm test` → `npm run build`(타입 검사 포함)
-- **E2E essential**: JDK 21과 Node에서 `frontend`·`e2e`의 `npm ci` → `npm run typecheck` → `npx playwright install --with-deps chromium` → `npm run e2e:essential`, 실패하면 리포트와 실패 화면·trace를 아티팩트(`e2e-essential-report`)로 업로드
-- **E2E supplementary**: 같은 준비 후 `npm run e2e:supplementary`, 실패하면 아티팩트(`e2e-supplementary-report`)로 업로드. 두 E2E job은 병렬로 실행되며, 브랜치별로 실행할 job을 고를 수 있도록 나눠 둡니다
+- **E2E essential**: MySQL 서비스 컨테이너(`mysql:8.4`, DB `reminder_e2e`)를 띄우고 `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`를 job 환경 변수로 주입한 뒤, JDK 21과 Node에서 `frontend`·`e2e`의 `npm ci` → `npm run typecheck` → `npx playwright install --with-deps chromium` → `npm run e2e:essential`, 실패하면 리포트와 실패 화면·trace를 아티팩트(`e2e-essential-report`)로 업로드
+- **E2E supplementary**: 같은 준비(MySQL 서비스 컨테이너 포함) 후 `npm run e2e:supplementary`, 실패하면 아티팩트(`e2e-supplementary-report`)로 업로드. 두 E2E job은 병렬로 실행되며, 브랜치별로 실행할 job을 고를 수 있도록 나눠 둡니다
 
 ## API 명세
 
