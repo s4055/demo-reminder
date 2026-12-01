@@ -21,10 +21,10 @@ v1(Phase 1~5)에서 시작한 스택에 이후 Phase에서 추가한 도구를 �
 - MySQL 8.4 (Phase 48): 로컬 실행, 백엔드 테스트(Testcontainers), E2E 모두 MySQL. H2는 제거
 - Lombok (`@Getter`, `@NoArgsConstructor(access = PROTECTED)`, `@RequiredArgsConstructor`. 엔티티는 setter 없이 생성자와 도메인 메서드로만 변경)
 - Bean Validation (`spring-boot-starter-validation`)
-- CORS: `WebMvcConfigurer`로 `http://localhost:3000` 허용
+- CORS: `http://localhost:3000` 허용 (v1은 `WebMvcConfigurer`, Phase 12부터 `SecurityConfig`의 `CorsConfigurationSource`)
 - Spring Security (Phase 12), JJWT (Phase 27)
 - Spring Data Redis: 로그인 시도 기록 공유 저장소, 설정으로 선택 (Phase 37)
-- 테스트: JUnit Jupiter + AssertJ, Spring Boot Test, Testcontainers(Redis, Phase 37)
+- 테스트: JUnit Jupiter + AssertJ, Spring Boot Test, Testcontainers(Redis, Phase 37 / MySQL, Phase 48)
 
 ### 프론트엔드
 - Next.js latest (App Router), TypeScript
@@ -1406,6 +1406,7 @@ v4까지 끝난 뒤 백엔드 코드를 정리한다. `CLAUDE.md` 관례 위반�
 ### 완료 기준
 - 백엔드를 실행하면 `:8090/actuator/health/readiness`가 UP이고 `:8090/actuator/prometheus`에서 HTTP·JVM·HikariCP 메트릭이 보인다.
 - `:8080/actuator/health`는 응답하지 않는다.
+- `store=redis`로 실행하다 Redis를 꺼도 readiness는 UP이다 (로그인 fail-open과 일치). 전체 health(`/actuator/health`)는 `redis` 구성 요소가 DOWN이라 503이 되고, Redis가 돌아오면 UP으로 돌아온다.
 - Actuator를 여러 번 호출해도 요청 로그가 늘지 않는다.
 - 기존 백엔드 테스트와 E2E가 그대로 통과한다.
 
@@ -1518,6 +1519,15 @@ v4까지 끝난 뒤 백엔드 코드를 정리한다. `CLAUDE.md` 관례 위반�
 - 주소를 설정하지 않으면 수집 요청이 나가지 않고, `npm run lint`, `npm test`, `npm run build`, E2E가 통과한다.
 
 ---
+
+# v10 — MySQL 전환 (spec.md 18번)
+
+로컬 실행 DB를 H2 파일 DB에서 MySQL로 바꿔 실제 서비스에 가까운 환경에서 개발한다. 실행, 백엔드 테스트, E2E, CI를 한 번에 옮겨야
+H2와 MySQL이 섞이지 않으므로 하나의 Phase로 진행한다.
+
+| 순서 | Phase | 내용 |
+|---|---|---|
+| 1 | Phase 48 | MySQL 전환 (공용 MySQL, 환경변수 접속 정보, H2 제거, Testcontainers MySQL, E2E·CI) |
 
 ## Phase 48 — MySQL 전환
 **목표**: 로컬 실행 DB를 H2 파일 DB에서 MySQL로 바꾸고, 접속 정보는 로컬 기본값 + 환경변수 주입으로 관리한다.

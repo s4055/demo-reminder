@@ -4,13 +4,15 @@
 
 ## Phase 0 — 공통 준비
 
+`plan.md`의 "기술 스택"에 적은 개발 환경을 준비한다.
+
 - [x] `frontend/` 하위에 Next.js 프로젝트 생성 (`create-next-app`, TypeScript, App Router, Tailwind)
 - [x] shadcn/ui 초기 설정 (`npx shadcn@latest init`)
 - [x] TanStack Query Provider 설정 (`QueryClientProvider`)
 - [x] 백엔드에 CORS 설정 추가 (`WebMvcConfigurer` — `http://localhost:3000` 허용)
 - [x] `spring-boot-starter-validation` 의존성 추가
 
-## Phase 1 — 최소 기능: 단일 리마인더 목록
+## Phase 1 — 최소 기능: 단일 리마인더 목록 (List 개념 없음)
 
 ### 백엔드
 
@@ -1028,6 +1030,7 @@
 
 - [x] `:8090/actuator/health/readiness` UP, `:8090/actuator/prometheus`에 HTTP·JVM·HikariCP 메트릭 확인
 - [x] `:8080/actuator/health` 미응답 확인
+- [x] `store=redis`로 실행 중 Redis를 꺼도 readiness UP 확인 (전체 health는 `redis` DOWN으로 503, Redis 복구 후 UP)
 - [x] Actuator 반복 호출 시 요청 로그가 늘지 않는지 확인
 - [x] 백엔드 테스트 전체 통과, `e2e`의 `npm run e2e` 통과
 
@@ -1115,6 +1118,12 @@
 - [x] 일부러 낸 오류가 메시지·페이지·브라우저와 함께 표시되는지 확인
 - [x] Loki 이벤트에 토큰·이메일·URL 쿼리가 없는지 확인
 - [x] 주소 미설정 시 수집 요청 없음 확인, `npm run lint`·`npm test`·`npm run build`·`npm run e2e` 통과
+
+---
+
+# v10 — MySQL 전환 (spec.md 18번)
+
+`plan.md`의 Phase 48을 기준으로 한다. 사용자 기능과 API는 바꾸지 않으며, 모든 작업은 CI가 통과한 PR로 머지한다.
 
 ## Phase 48 — MySQL 전환
 
