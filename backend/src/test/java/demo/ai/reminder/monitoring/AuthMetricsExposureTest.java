@@ -43,6 +43,16 @@ class AuthMetricsExposureTest {
     }
 
     @Test
+    @DisplayName("DB 오류 카운터는 기동 직후부터 종류별로 prometheus에 노출된다")
+    void databaseErrorCounters_areRegisteredAtStartup() throws Exception {
+        assertThat(scrape()).contains(
+                "reminder_db_errors_total{application=\"reminder\",type=\"connection\"}",
+                "reminder_db_errors_total{application=\"reminder\",type=\"pool\"}",
+                "reminder_db_errors_total{application=\"reminder\",type=\"lock\"}",
+                "reminder_db_errors_total{application=\"reminder\",type=\"query\"}");
+    }
+
+    @Test
     @DisplayName("로그인 실패 후에도 인증·보안 메트릭에는 이메일과 IP가 없고 태그는 application과 scope뿐이다")
     void authMetrics_doNotExposeEmailOrIp() throws Exception {
         for (int i = 0; i < 5; i++) {

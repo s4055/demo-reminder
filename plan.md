@@ -39,7 +39,7 @@ v1(Phase 1~5)에서 시작한 스택에 이후 Phase에서 추가한 도구를 �
 - Playwright (Chromium), TypeScript (Phase 39에서 `frontend`에 도입, Phase 43에서 루트 `e2e` 패키지로 분리)
 - 앱 코드를 import하지 않고 화면 조작과 HTTP API로만 검증, `@essential` 태그로 필수·보조 구분 (Phase 43)
 
-### 모니터링 (Phase 44~47)
+### 모니터링 (Phase 44~47, 49)
 - 백엔드: Spring Boot Actuator, Micrometer(Prometheus 레지스트리)
 - 프론트엔드: Grafana Faro Web SDK
 - 스택(`docker-compose.yml`, `monitoring` 프로필): Prometheus(수집·알림 규칙), Grafana(대시보드), Grafana Alloy(Faro 수집기), Loki(프론트엔드 이벤트 저장·알림 규칙)
@@ -1453,7 +1453,7 @@ v4까지 끝난 뒤 백엔드 코드를 정리한다. `CLAUDE.md` 관례 위반�
 - `docker-compose.yml`에 `monitoring` 프로필로 `prometheus`(`:9090`), `grafana`(`:3001`, 프론트엔드 `:3000`과 겹치지 않게)를 추가한다
   - 백엔드는 호스트에서 실행하므로 Linux에서도 `host.docker.internal`이 동작하도록 `extra_hosts: host-gateway`를 둔다
   - 기존 `redis` 서비스는 프로필 없이 그대로 둔다
-- 대시보드
+- 대시보드 (Phase 49에서 `서비스 상태` 하나로 교체)
   - **백엔드 개요**: 요청 수, 5xx 비율, p95 응답 시간(경로별), 상태 코드 분포
   - **JVM·DB**: 힙·GC·스레드, HikariCP 활성·유휴·대기 커넥션과 획득 시간
   - **인증·보안**: 로그인 실패, 이메일·IP별 차단 시작, 차단 중 거부, 토큰 재사용, 저장소 오류
@@ -1502,7 +1502,7 @@ v4까지 끝난 뒤 백엔드 코드를 정리한다. `CLAUDE.md` 관례 위반�
 - 테스트(`lib/faro.test.ts`): 주소가 없으면 설정 없음, 앱 정보 설정, URL 쿼리 제거, 토큰 형태 값 마스킹
 
 ### 대시보드·알림 규칙
-- **프론트엔드** 대시보드: JS 오류 수와 최근 오류 목록(메시지, 페이지, 브라우저), 페이지별 Web Vitals(LCP, INP, CLS) 분포, 세션 수
+- **프론트엔드** 대시보드(Phase 49에서 `서비스 상태`로 교체): JS 오류 수와 최근 오류 목록(메시지, 페이지, 브라우저), 페이지별 Web Vitals(LCP, INP, CLS) 분포, 세션 수
 - `FrontendErrorSpike`(spec.md 17번 표)를 Loki ruler 규칙으로 정의하고 Grafana 알림 화면에서 확인한다
 
 ### E2E·CI
@@ -1577,6 +1577,41 @@ H2와 MySQL이 섞이지 않으므로 하나의 Phase로 진행한다.
 - `/h2-console`이 응답하지 않고, MySQL을 끄면 readiness가 DOWN이 된다.
 - 프로젝트에 H2 의존성과 `jdbc:h2` 설정이 남아 있지 않다.
 - 백엔드 테스트가 Testcontainers MySQL에서 로컬과 CI 모두 통과하고, `npm run e2e`(로컬과 CI)가 통과한다.
+
+---
+
+# v11 — 모니터링 대시보드 단순화 (spec.md 19번)
+
+대시보드를 서비스 이상 여부를 바로 알 수 있는 항목으로 줄이고, 구분할 수 없던 DB 오류를 종류별로 센다.
+
+| 순서 | Phase | 내용 |
+|---|---|---|
+| 1 | Phase 49 | 대시보드 교체, DB 오류 메트릭 |
+
+## Phase 49 — 대시보드 교체, DB 오류 메트릭
+**목표**: 대시보드 하나로 서버 상태와 프론트엔드·백엔드·DB 오류를 확인한다.
+
+### 백엔드
+- `monitoring.DatabaseErrorMetrics`: `reminder.db.errors` 카운터를 `type`별로 미리 등록하고, 예외 원인 중 첫 `SQLException`으로 종류를 나눈다
+  - SQLState `08`로 시작: `connection`
+  - 커넥션 획득 시간 초과: 풀에 열린 커넥션이 있으면 `pool`, 없으면 `connection`
+  - MySQL 오류 코드 1205(락 대기 시간 초과)·1213(데드락): `lock`
+  - 그 밖의 `SQLException`: `query`
+- `GlobalExceptionHandler`가 처리되지 않은 예외(500)를 `DatabaseErrorMetrics`에 전달한다
+- 테스트: 종류별 분류, DB와 관계없는 예외 제외, 낙관적 락 충돌 제외, 기동 직후 노출
+
+### 모니터링
+- `grafana/dashboards/`의 기존 JSON 4개를 지우고 `service.json`(`서비스 상태`)을 추가한다. 항목은 spec.md 19번 "대시보드 항목" 표를 따른다
+- 대시보드 프로비저닝의 `disableDeletion`을 `false`로 바꿔 JSON을 지우면 Grafana에서도 사라지게 한다
+- 알림 규칙 설명이 `서비스 상태` 대시보드를, 대시보드에 없는 메트릭은 Grafana Explore에서 볼 메트릭 이름을 가리키게 하고 `alerts.test.yml`을 맞춘다
+
+### 문서
+- `README.md`: 대시보드 표, DB 오류 메트릭
+- `CLAUDE.md`: DB 오류 메트릭 기록 위치, 알림 설명에 적을 내용
+
+### 완료 기준
+- spec.md 19번 성공 기준을 만족한다.
+- 백엔드 테스트와 `promtool` 검사, PR CI가 통과한다.
 
 ---
 

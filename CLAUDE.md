@@ -76,6 +76,7 @@
 - 대시보드·알림 규칙이 쓰는 메트릭(커스텀 메트릭과 Spring Boot·Micrometer 기본 메트릭)의 이름이 바뀌면 대시보드 쿼리와 알림 규칙을 함께 바꾼다.
 - 메트릭 태그에는 이메일, IP, 사용자 ID, 토큰 같은 민감한 값과, 요청마다 달라져 값이 계속 늘어나는 고유 값을 넣지 않는다. 태그 값은 `scope`(`email`, `ip`)처럼 정해진 몇 개로 제한하고, 경로는 `/api/reminders/{id}` 같은 템플릿으로 남긴다.
 - 인증·보안 메트릭은 `security.AuthMetrics`를 통해 서비스·보안 계층에서만 기록한다. 도메인은 Micrometer에 의존하지 않는다. 카운터는 `AuthMetrics` 생성 시점에 미리 등록해 기동 직후부터 0으로 노출한다.
+- DB 오류 메트릭은 `GlobalExceptionHandler`가 처리되지 않은 예외를 `monitoring.DatabaseErrorMetrics`에 넘겨 기록한다. 종류(`type`)를 바꾸면 `DatabaseErrorMetricsTest`와 대시보드 쿼리, `README.md`의 표를 함께 고친다.
 
 ### DB
 
@@ -97,7 +98,7 @@
 
 - 설정은 `monitoring/`에서 관리하고, 스택은 `docker compose --profile monitoring`으로 따로 띄운다. 스택이 없어도 앱, 테스트, E2E는 그대로 동작해야 한다.
 - 이미지 버전은 고정한다(`latest` 금지). Prometheus·Alloy·Loki 이미지를 바꾸면 CI의 `Monitoring config` job(과 Prometheus는 `README.md`의 `promtool` 명령)도 함께 바꾼다.
-- 프론트엔드 알림 규칙은 Loki ruler 규칙(`loki/rules/fake/alerts.yml`)으로 두고, 바꾸면 Loki에 오류 이벤트를 넣어 발생·미발생을 직접 확인한다. Faro 이벤트 필드(`page_id`, `value_lcp` 등)를 쓰는 대시보드 쿼리는 Alloy 출력 형식이 바뀌면 함께 고친다.
+- 프론트엔드 알림 규칙은 Loki ruler 규칙(`loki/rules/fake/alerts.yml`)으로 두고, 바꾸면 Loki에 오류 이벤트를 넣어 발생·미발생을 직접 확인한다. Faro 이벤트 필드(`page_id`, `browser_name` 등)를 쓰는 대시보드 쿼리는 Alloy 출력 형식이 바뀌면 함께 고친다.
 - 알림 규칙(`prometheus/rules/alerts.yml`)을 추가하거나 바꿀 때는 `alerts.test.yml`의 발생·미발생 경계 테스트도 같은 작업 안에서 함께 갱신하고, `promtool check rules`·`test rules`로 확인한다.
-- 알림 규칙에는 `severity`(`critical`, `warning`) 라벨과, 원인과 확인할 대시보드를 적은 `summary`, `description`을 단다.
+- 알림 규칙에는 `severity`(`critical`, `warning`) 라벨과, 원인과 확인할 대시보드(대시보드에 없는 메트릭은 Grafana Explore에서 볼 메트릭 이름)를 적은 `summary`, `description`을 단다.
 - 대시보드는 `grafana/dashboards/`의 JSON으로 관리한다. 데이터 소스는 uid `prometheus`(프론트엔드는 `loki`)로 참조한다.

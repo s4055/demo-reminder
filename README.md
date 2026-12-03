@@ -132,6 +132,17 @@ Actuator는 앱 포트(`:8080`)와 분리된 management 포트(`MANAGEMENT_PORT`
 
 태그에는 이메일, IP 같은 값을 넣지 않습니다.
 
+DB 오류 메트릭 `reminder_db_errors_total`은 처리되지 않아 500으로 응답한 DB 오류를 `type` 태그로 나눠 셉니다(기동 직후부터 0으로 노출).
+
+| `type` | 늘어나는 때 |
+|---|---|
+| `connection` | DB에 연결하지 못했거나 쓰던 연결이 끊겼을 때 |
+| `pool` | 커넥션을 모두 쓰고 있어 획득 시간이 초과됐을 때 |
+| `lock` | 데드락이나 락 대기 시간 초과가 났을 때 |
+| `query` | 그 밖의 SQL 실행 오류가 났을 때 |
+
+409로 응답하는 중복 저장과 낙관적 락 충돌, 로그인 인증 조회 중 401로 응답하는 DB 오류는 세지 않습니다.
+
 ### 모니터링 스택 (Prometheus `:9090`, Grafana `:3001`, Loki `:3100`, Alloy `:12347`)
 
 Prometheus, Grafana, Loki, Alloy는 `docker-compose.yml`의 `monitoring` 프로필로 따로 띄웁니다(Docker 필요). 스택이 없어도 앱, 테스트, E2E는 그대로 동작합니다.
@@ -158,10 +169,9 @@ docker compose --profile monitoring down
 
 | 대시보드 | 내용 |
 |---|---|
-| 백엔드 개요 | 수집 상태, 요청 수, 5xx 비율, 경로별 p95 응답 시간, 상태 코드 분포 |
-| JVM·DB | 힙·GC·스레드, HikariCP 활성·유휴·대기 커넥션과 획득 시간 |
-| 인증·보안 | 로그인 실패, 이메일·IP별 차단 시작, 차단 중 거부, 토큰 재사용, 저장소 오류 |
-| 프론트엔드 | JS 오류 수·페이지별 추이·최근 오류 목록(메시지, 페이지, 브라우저), 세션 수, Web Vitals 등급 분포와 페이지별 LCP·INP·CLS p75 |
+| 서비스 상태 | 서버 상태(UP·DOWN), 프론트엔드 오류(JS 오류 수·최근 오류), 백엔드 오류(5xx 수·비율, 응답 시간 p95·p99), DB 오류(연결 실패, 커넥션 풀 획득 실패·사용량, 락 문제, 쿼리 실행 실패) |
+
+대시보드에 없는 메트릭(JVM, 인증·보안, Web Vitals 등)도 계속 수집하며 Grafana Explore나 Prometheus에서 조회할 수 있습니다.
 
 대시보드 위쪽의 `서버` 선택으로 이중화 실행 시 서버별로 볼 수 있습니다(두 번째 서버를 수집하려면 `prometheus.yml`의 대상에 `host.docker.internal:8091`을 더합니다).
 
@@ -180,7 +190,7 @@ docker compose --profile monitoring down
 | `RefreshTokenReuseDetected` | 5분 안에 리프레시 토큰 재사용 감지 1회 이상 | warning |
 | `LoginAttemptStoreFailOpen` | 5분 안에 로그인 시도 저장소 오류 1회 이상 | critical |
 
-규칙마다 `summary`, `description`에 원인과 확인할 대시보드를 적어 둡니다. 규칙 문법 검사와 단위 테스트(`alerts.test.yml`)는 `promtool`로 실행합니다(CI의 `Monitoring config` job과 같음).
+규칙마다 `summary`, `description`에 원인과 확인할 대시보드(대시보드에 없는 메트릭은 Explore에서 볼 메트릭 이름)를 적어 둡니다. 규칙 문법 검사와 단위 테스트(`alerts.test.yml`)는 `promtool`로 실행합니다(CI의 `Monitoring config` job과 같음).
 
 ```bash
 docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus" -w /etc/prometheus --entrypoint promtool prom/prometheus:v3.16.0 check config prometheus.yml
