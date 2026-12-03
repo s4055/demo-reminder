@@ -41,7 +41,7 @@ tests:
               severity: critical
             exp_annotations:
               summary: "5xx 응답 비율 5% 초과"
-              description: "최근 5분간 5xx 응답 비율이 5%를 넘었습니다. '백엔드 개요' 대시보드에서 상태 코드와 경로를 확인하고 백엔드 ERROR 로그를 보세요."
+              description: "최근 5분간 5xx 응답 비율이 5%를 넘었습니다. '서비스 상태' 대시보드에서 5xx 응답과 DB 오류를 확인하고 백엔드 ERROR 로그를 보세요."
 
   - name: HighServerErrorRate stays quiet below five percent
     interval: 1m
@@ -74,7 +74,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: "API 응답 시간 p95 1초 초과"
-              description: "최근 10분간 API 응답 시간 p95가 1초를 넘었습니다. '백엔드 개요'의 경로별 p95와 'JVM·DB' 대시보드의 커넥션 대기·GC를 확인하세요."
+              description: "최근 10분간 API 응답 시간 p95가 1초를 넘었습니다. '서비스 상태' 대시보드에서 응답 시간 추이와 커넥션 풀 사용량을 확인하세요."
 
   - name: HighLatencyP95 stays quiet when p95 is within one second
     interval: 1m
@@ -110,7 +110,7 @@ tests:
               pool: HikariPool-1
             exp_annotations:
               summary: "DB 커넥션 대기 계속 (HikariPool-1)"
-              description: "5분 넘게 커넥션을 기다리는 요청이 있습니다. 'JVM·DB' 대시보드에서 활성·대기 커넥션과 획득 시간을 확인하고, 오래 걸리는 쿼리나 풀 크기를 점검하세요."
+              description: "5분 넘게 커넥션을 기다리는 요청이 있습니다. '서비스 상태' 대시보드에서 커넥션 풀 사용량을 확인하고, 오래 걸리는 쿼리나 풀 크기를 점검하세요."
 
   - name: DbConnectionPending resets when waiting stops
     interval: 1m
@@ -147,7 +147,7 @@ tests:
               instance: host.docker.internal:8090
             exp_annotations:
               summary: "힙 사용률 90% 초과 (host.docker.internal:8090)"
-              description: "10분 넘게 힙 사용률이 90%를 넘었습니다. 'JVM·DB' 대시보드에서 힙과 GC 추세를 확인하고 메모리 누수나 힙 크기를 점검하세요."
+              description: "10분 넘게 힙 사용률이 90%를 넘었습니다. Grafana Explore에서 jvm_memory_used_bytes와 jvm_gc_pause_seconds_sum 추세를 확인하고 메모리 누수나 힙 크기를 점검하세요."
 
   - name: JvmHeapHigh stays quiet below ninety percent
     interval: 1m
@@ -180,7 +180,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: "로그인 차단 급증 (10분간 10회 이상)"
-              description: "최근 10분간 로그인 차단이 10회 이상 시작되었습니다. 무차별 대입 시도일 수 있습니다. '인증·보안' 대시보드에서 이메일·IP별 차단과 로그인 실패 추세를 확인하세요."
+              description: "최근 10분간 로그인 차단이 10회 이상 시작되었습니다. 무차별 대입 시도일 수 있습니다. Grafana Explore에서 reminder_auth_login_locks_total(scope별)과 reminder_auth_login_failures_total 추세를 확인하세요."
       - eval_time: 16m
         alertname: LoginLockSpike
         exp_alerts: []
@@ -213,7 +213,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: "리프레시 토큰 재사용 감지"
-              description: "최근 5분 안에 폐기된 리프레시 토큰의 재사용이 감지되었습니다. 토큰 탈취 가능성이 있습니다. '인증·보안' 대시보드와 백엔드 WARN 로그를 확인하세요."
+              description: "최근 5분 안에 폐기된 리프레시 토큰의 재사용이 감지되었습니다. 토큰 탈취 가능성이 있습니다. Grafana Explore의 reminder_auth_refresh_reuse_total과 백엔드 WARN 로그를 확인하세요."
       - eval_time: 9m
         alertname: RefreshTokenReuseDetected
         exp_alerts: []
@@ -234,7 +234,7 @@ tests:
               severity: critical
             exp_annotations:
               summary: "로그인 시도 저장소 오류로 차단 없이 통과"
-              description: "최근 5분 안에 로그인 시도 저장소(Redis) 오류로 차단 확인 없이 로그인을 통과시켰습니다(fail-open). Redis 상태와 백엔드 ERROR 로그를 확인하세요. '인증·보안' 대시보드의 저장소 오류 패널을 보세요."
+              description: "최근 5분 안에 로그인 시도 저장소(Redis) 오류로 차단 확인 없이 로그인을 통과시켰습니다(fail-open). Redis 상태와 백엔드 ERROR 로그를 확인하세요. 추세는 Grafana Explore의 reminder_auth_login_attempt_store_errors_total로 보세요."
       - eval_time: 9m
         alertname: LoginAttemptStoreFailOpen
         exp_alerts: []

@@ -3,6 +3,8 @@ package demo.ai.reminder.exception;
 import demo.ai.reminder.common.ApiResponse;
 import demo.ai.reminder.common.ResultCode;
 import demo.ai.reminder.domain.common.DomainException;
+import demo.ai.reminder.monitoring.DatabaseErrorMetrics;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.ConversionNotSupportedException;
 import org.springframework.beans.TypeMismatchException;
@@ -36,7 +38,10 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private final DatabaseErrorMetrics databaseErrorMetrics;
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException ex) {
@@ -65,6 +70,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception ex) {
         log.error("Unhandled exception", ex);
+        databaseErrorMetrics.record(ex);
         return respond(ResultCode.INTERNAL_SERVER_ERROR, ResultCode.INTERNAL_SERVER_ERROR.getDefaultMessage());
     }
 

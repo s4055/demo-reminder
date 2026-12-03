@@ -1061,7 +1061,7 @@
 - [x] `monitoring/prometheus/prometheus.yml` (백엔드 management 포트 수집, 규칙 로드)
 - [x] `docker-compose.yml`에 `monitoring` 프로필로 `prometheus`(`:9090`)·`grafana`(`:3001`), `host-gateway` 설정, 이미지 버전 고정
 - [x] Grafana Prometheus 데이터 소스·대시보드 프로비저닝
-- [x] 대시보드: 백엔드 개요, JVM·DB, 인증·보안
+- [x] 대시보드: 백엔드 개요, JVM·DB, 인증·보안 (Phase 49에서 `서비스 상태`로 교체)
 
 ### 알림 규칙
 
@@ -1104,7 +1104,7 @@
 
 ### 대시보드·알림 규칙
 
-- [x] 프론트엔드 대시보드: JS 오류 수·최근 오류, 페이지별 Web Vitals, 세션 수
+- [x] 프론트엔드 대시보드: JS 오류 수·최근 오류, 페이지별 Web Vitals, 세션 수 (Phase 49에서 `서비스 상태`로 교체)
 - [x] `FrontendErrorSpike` Loki ruler 규칙, Grafana 알림 화면에서 확인
 
 ### 문서
@@ -1167,3 +1167,37 @@
 - [x] 프로젝트에 H2 의존성과 `jdbc:h2` 설정이 남아 있지 않음 확인
 - [x] 백엔드 테스트(Testcontainers MySQL), 로컬 `npm run e2e` 통과
 - [x] PR CI에서 백엔드 테스트·E2E(필수·보조) 통과
+
+---
+
+# v11 — 모니터링 대시보드 단순화 (spec.md 19번)
+
+`plan.md`의 Phase 49를 기준으로 한다. 사용자 기능과 API는 바꾸지 않는다.
+
+## Phase 49 — 대시보드 교체, DB 오류 메트릭
+
+### 백엔드
+
+- [x] `DatabaseErrorMetrics`: `reminder.db.errors`(`type`=`connection`/`pool`/`lock`/`query`), 카운터 미리 등록
+- [x] `GlobalExceptionHandler`에서 처리되지 않은 예외 전달
+- [x] 테스트: 종류별 분류, DB와 관계없는 예외·낙관적 락 충돌 제외, 기동 직후 노출
+
+### 모니터링
+
+- [x] 기존 대시보드 4개 삭제, `서비스 상태` 대시보드 추가
+- [x] 대시보드 프로비저닝 `disableDeletion: false`
+- [x] Prometheus·Loki 알림 규칙 설명과 `alerts.test.yml` 갱신
+
+### 문서
+
+- [x] `README.md`: 대시보드 표, DB 오류 메트릭
+- [x] `CLAUDE.md`: DB 오류 메트릭 기록 위치, 알림 설명에 적을 내용
+
+### 완료 기준 검증
+
+- [x] Grafana에 `서비스 상태` 대시보드만 표시 확인
+- [x] 임시 MySQL에서 DB 오류 4종을 일으켜 `type`별 증가와 대시보드 표시 확인, 중복 가입(409)은 증가 없음 확인
+- [x] `FrontendErrorSpike` 19건 미발생·20건 발생 확인
+- [x] 백엔드 테스트 전체 통과, `promtool` 검사·규칙 단위 테스트 통과
+- [x] 화면에서 낸 JS 오류가 `서비스 상태` 대시보드에 표시되는지 확인
+- [x] PR CI 통과

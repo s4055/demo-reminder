@@ -2,6 +2,7 @@ package demo.ai.reminder.exception;
 
 import demo.ai.reminder.common.ResultCode;
 import demo.ai.reminder.domain.common.DomainException;
+import demo.ai.reminder.monitoring.DatabaseErrorMetrics;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -24,6 +25,10 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -33,12 +38,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class GlobalExceptionHandlerTest {
 
+    private final DatabaseErrorMetrics databaseErrorMetrics = mock(DatabaseErrorMetrics.class);
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new ThrowingController())
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionHandler(databaseErrorMetrics))
                 .build();
     }
 
@@ -59,6 +66,22 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.resultCode").value("INTERNAL_SERVER_ERROR"))
                 .andExpect(jsonPath("$.resultMsg").value("서버 오류가 발생했습니다."));
+    }
+
+    @Test
+    @DisplayName("처리되지 않은 예외는 DB 오류 메트릭에 전달한다")
+    void unexpectedException_isPassedToDatabaseErrorMetrics() throws Exception {
+        mockMvc.perform(get("/test/illegal-argument"));
+
+        verify(databaseErrorMetrics).record(any(IllegalArgumentException.class));
+    }
+
+    @Test
+    @DisplayName("정상적으로 처리하는 낙관적 락 충돌은 DB 오류 메트릭에 전달하지 않는다")
+    void optimisticLockingFailure_isNotPassedToDatabaseErrorMetrics() throws Exception {
+        mockMvc.perform(get("/test/optimistic-lock")).andExpect(status().isConflict());
+
+        verifyNoInteractions(databaseErrorMetrics);
     }
 
     @Test
