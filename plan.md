@@ -13,6 +13,7 @@ v1(Phase 1~5)에서 시작한 스택에 이후 Phase에서 추가한 도구를 �
 - 인증: v1은 인증 없음. Phase 12에서 세션 로그인, Phase 28에서 JWT(액세스 토큰 + 리프레시 토큰 쿠키)로 전환
 - CI: GitHub Actions (Phase 14, 프론트엔드 테스트는 Phase 31, E2E는 Phase 39에서 추가, Phase 43에서 E2E job을 필수·보조로 분리)
 - 저장소 구성: `backend`, `frontend`, `e2e`(Phase 43에서 `frontend` 하위에서 루트로 분리)
+- 배포: 프론트엔드 Vercel Hobby, 백엔드·모니터링 Render Free(Docker), DB TiDB Cloud Starter (Phase 50~53)
 
 ### 백엔드
 - Spring Boot 4.1.1, Gradle(Groovy DSL), Java 21
@@ -1612,6 +1613,165 @@ H2와 MySQL이 섞이지 않으므로 하나의 Phase로 진행한다.
 ### 완료 기준
 - spec.md 19번 성공 기준을 만족한다.
 - 백엔드 테스트와 `promtool` 검사, PR CI가 통과한다.
+
+---
+
+# v12 — 무료 배포 (spec.md 20번)
+
+서비스를 DB → 백엔드 → 프론트엔드 → 모니터링 순서로 하나씩 배포한다. 각 Phase가 끝나면 그 서비스까지 배포·검증된 상태가 되어,
+문제가 생겼을 때 어느 서비스의 문제인지 바로 알 수 있다.
+
+| 순서 | Phase | 내용 |
+|---|---|---|
+| 1 | Phase 50 | DB 배포 (TiDB Cloud, ID 정렬 수정, TiDB에서 E2E 확인) |
+| 2 | Phase 51 | 백엔드 배포 (Render, Dockerfile, 운영 프로파일, 클라이언트 IP, CI 통과 후 배포) |
+| 3 | Phase 52 | 프론트엔드 배포 (Vercel, `/api` 프록시, 프록시 2단 클라이언트 IP, CI 통과 후 배포) |
+| 4 | Phase 53 | 모니터링 배포 (메트릭 push, 모니터링 이미지, Faro 수집, 접근 제한, 대시보드·알림 맞추기) |
+
+### 공통 원칙 (Phase 50~53)
+- 로컬 실행, 백엔드 테스트, E2E, CI, 로컬 모니터링 스택은 배포용 환경변수 없이 지금과 같게 동작한다. 배포용 설정은 환경변수나 `prod` 프로파일이 있을 때만 켜진다
+- 비밀 값(DB 비밀번호, `JWT_SECRET`, 모니터링 인증 정보)은 저장소에 두지 않는다. 저장소가 공개 상태이므로 `render.yaml`·`vercel.json`·문서에는 환경변수 이름만 적고, 값은 사용자가 각 플랫폼과 로컬 셸에 직접 넣는다
+- 사용자가 직접 해야 하는 계정·플랫폼 작업은 각 Phase의 "사전 준비"에 적고, 코드 작업과 구분해 체크한다
+- 배포는 CI 통과 후에만 운영에 반영한다 (Render `autoDeployTrigger: checksPass`, Vercel Deployment Checks 또는 Deploy Hook)
+- 이미지 버전은 고정한다(`latest` 금지). 모니터링 이미지는 로컬 `docker-compose.yml`과 같은 버전을 쓴다
+- `README.md`의 배포 절은 Phase마다 해당 서비스 내용을 더해 가며, 처음부터 다시 배포할 수 있는 순서로 적는다
+
+## Phase 50 — DB 배포 (TiDB Cloud)
+**목표**: TiDB Cloud를 운영 DB로 준비하고, 앱이 TiDB에서 MySQL과 같게 동작하는지 확인한다.
+
+### 사전 준비 (사용자)
+- TiDB Cloud 가입(카드 불필요), Starter 클러스터 생성. 지역은 Render에서 고를 수 있는 지역과 같거나 가장 가까운 곳으로 한다(한국 기준 싱가포르 후보)
+- SQL 편집기에서 `reminder`(운영)·`reminder_e2e`(E2E 확인용) DB를 만든다
+- Connect 화면의 접속 정보(호스트, 포트, 접두사가 붙은 사용자 이름, 비밀번호)를 비밀번호 관리자 등에 보관한다. 대화나 저장소에 붙여 넣지 않는다
+
+### 백엔드
+- 생성 순서를 ID 크기로 판단하는 정렬(`ListMemberRepository.findByListIdOrderByIdAsc` 등)을 생성 시각(`createdAt`) 기준으로 바꾸고, ID는 같은 시각일 때의 보조 기준으로만 쓴다
+  - 다른 정렬·조회에서도 ID 크기를 생성 순서로 쓰는 곳이 없는지 확인한다
+  - 완료 목록 커서(`completedAt`, `id`)처럼 ID를 유일한 보조 키로만 쓰는 곳은 그대로 둔다
+- 테스트: 바뀐 정렬이 ID 크기와 상관없이 생성 시각 순서로 나오는지 확인한다
+
+### 확인
+- 로컬 백엔드를 `DB_URL` 등 환경변수로 TiDB Cloud `reminder`에 연결해 테이블 생성, 한글·이모지·마감 시각 저장·조회를 확인한다
+- 로컬 백엔드를 TiDB Cloud `reminder_e2e`에 연결해 `npm run e2e`(필수·보조)를 실행한다. CI는 지금처럼 MySQL에서 실행한다
+- `ddl-auto: update`로 만든 테이블의 문자셋·콜레이션, `datetime(6)`, 외래 키, 유니크 제약이 MySQL과 같은지 확인한다
+
+### 문서
+- `README.md`: 배포 절 추가(전체 구성 표와 진행 순서), TiDB Cloud 준비 방법, TLS 옵션이 포함된 JDBC URL 형식, 로컬 백엔드를 TiDB에 연결하는 방법
+- `CLAUDE.md`: ID 크기를 생성 순서로 쓰지 않는다
+
+### 완료 기준
+- spec.md 20번 1단계 성공 기준을 만족한다.
+- 백엔드 테스트(MySQL)와 PR CI가 통과한다.
+
+## Phase 51 — 백엔드 배포 (Render)
+**목표**: Render에 백엔드를 배포해 TiDB Cloud에 연결하고, CI가 통과한 커밋만 배포되게 한다.
+
+### 사전 준비 (사용자)
+- Render 가입(GitHub 계정, 카드 불필요), `demo-reminder` 저장소 접근 권한 부여
+- 운영용 `JWT_SECRET` 생성(예: `openssl rand -base64 48`)과 보관
+- `render.yaml` 머지 후: Blueprint로 서비스 생성, 비밀 환경변수(`DB_URL`·`DB_USERNAME`·`DB_PASSWORD`·`JWT_SECRET`) 입력, Auto-Deploy가 "After CI Checks Pass"인지 확인
+
+### 백엔드
+- `backend/Dockerfile`: 멀티 스테이지(Gradle 빌드 → JRE 21 실행). 512MB 메모리에 맞게 JVM 힙 비율을 정하고, 비root 사용자로 실행한다. 이미지 버전 고정
+- `backend/.dockerignore`: `build/`, `data/`, IDE 파일 등을 제외한다
+- `application-prod.yml`
+  - `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`·`JWT_SECRET`을 기본값 없이 받아, 없으면 기동이 실패한다
+  - `JWT_COOKIE_SECURE`를 `true`로 고정한다
+  - 앱 포트는 `PORT`를 따른다. management 포트(`8090`)는 Render가 외부로 열지 않는지 배포 후 확인한다
+  - SQL 디버그 로그(`org.hibernate.SQL: debug`)를 끈다
+- 클라이언트 IP
+  - 배포한 Render에서 `X-Forwarded-For` 등 프록시 헤더가 어떻게 오는지 먼저 확인한다
+  - 신뢰할 프록시(Render)가 붙인 값에서만 클라이언트 IP를 꺼내고, 프록시가 없으면(로컬) 지금처럼 `getRemoteAddr()`를 쓴다
+  - Phase 52에서 Vercel 프록시가 앞에 붙어도 확장할 수 있게, 신뢰할 프록시 구성은 설정으로 받는다
+- 테스트
+  - `prod` 프로파일에서 필수 환경변수가 없으면 컨텍스트가 뜨지 않는다
+  - 클라이언트가 직접 보낸 `X-Forwarded-For`로 IP를 바꿀 수 없다
+
+### 배포 설정
+- 저장소 루트 `render.yaml`(Blueprint): 백엔드 웹 서비스(Free, Docker, `rootDir: backend`, 지역, `autoDeployTrigger: checksPass`, 환경변수 이름, 비밀 값은 `sync: false`)
+- 헬스 체크: Actuator를 앱 포트에 열지 않으므로, 앱 포트에서 인증 없이 200을 주는 경로가 없으면 헬스 체크 경로를 두지 않는다
+
+### CI
+- 백엔드 Docker 이미지 빌드 확인을 추가한다 (Render가 빌드하기 전에 CI에서 실패를 드러낸다)
+
+### 확인
+- Render 주소로 `curl` 등을 써서 회원가입 → 로그인 → 토큰 재발급 → 리마인더 조회·저장을 확인한다
+- 리프레시 토큰 쿠키 속성, 외부에서 `/actuator/**` 접근 불가, 로그인 시도 제한의 IP 판별을 확인한다
+- 일부러 CI를 실패시킨 커밋이 Render에 배포되지 않는지 확인한다 (확인 후 되돌린다)
+
+### 문서
+- `README.md`: Render 준비 순서, 백엔드 환경변수 표, Auto-Deploy 설정, 무료 플랜 제약(잠자기, 월 750시간, 메모리)
+- `CLAUDE.md`: 운영 설정은 `prod` 프로파일과 환경변수로 두고 기본값을 넣지 않는다, 배포용 설정이 로컬·CI 동작을 바꾸지 않아야 한다
+
+### 완료 기준
+- spec.md 20번 2단계 성공 기준과 공통 기준 중 백엔드 해당 항목을 만족한다.
+- 백엔드 테스트와 PR CI가 통과한다.
+
+## Phase 52 — 프론트엔드 배포 (Vercel)
+**목표**: Vercel 주소에서 서비스 전체 기능을 쓸 수 있게 하고, CI가 통과한 커밋만 운영에 반영되게 한다.
+
+### 사전 준비 (사용자)
+- Vercel 가입(Hobby, GitHub 계정, 카드 불필요), 저장소 가져오기, Root Directory `frontend`, 폴더에 변경이 없으면 배포 건너뛰기
+- 환경변수 `BACKEND_ORIGIN`(Render 주소), `NEXT_PUBLIC_API_BASE_URL`(빈 값) 입력
+- Settings에서 Deployment Checks를 켤 수 있는지 확인한다. 안 되면 Deploy Hook을 만들어 GitHub Secrets에 등록한다
+
+### 프론트엔드
+- `next.config.ts`: `BACKEND_ORIGIN`이 있으면 `/api/:path*`를 그 주소로 넘기는 rewrite를 추가한다. 없으면(로컬·E2E) rewrite를 두지 않는다
+- `lib/api.ts`: `NEXT_PUBLIC_API_BASE_URL`이 빈 값이면 같은 출처(`/api/*`)로 요청하는지 테스트로 확인한다
+- 백엔드가 깨어나는 동안 첫 요청이 실패하거나 지연될 때, 기존 오류 안내와 다시 시도로 회복되는지 확인한다. 회복되지 않으면 원인을 고친다
+
+### 백엔드
+- 클라이언트 IP: Vercel → Render 두 프록시를 거칠 때의 헤더를 확인하고, Phase 51의 신뢰할 프록시 설정을 맞춘다
+  - Vercel을 거치지 않고 Render로 직접 보낸 요청이 위조한 헤더로 IP를 바꾸지 못하게 한다
+  - 바뀐 판별 규칙을 테스트로 확인한다
+
+### CI 통과 후 배포
+- Deployment Checks를 쓸 수 있으면: CI job(백엔드·프론트엔드·모니터링·E2E)을 운영 반영 조건으로 등록한다
+- 쓸 수 없으면: `frontend/vercel.json`에서 `master` 자동 배포를 끄고, CI에 모든 job이 통과한 뒤(`needs`) `master` push에서만 Deploy Hook을 호출하는 job을 추가한다. PR과 다른 브랜치의 미리보기 배포는 유지한다
+- 일부러 CI를 실패시킨 커밋이 운영에 반영되지 않는지 확인한다 (확인 후 되돌린다)
+
+### 문서
+- `README.md`: Vercel 준비 순서, 프론트엔드 환경변수, 같은 출처 프록시 구조, CI 통과 후 배포 방식(선택한 방법)
+
+### 완료 기준
+- spec.md 20번 3단계 성공 기준과 공통 기준을 만족한다.
+- 프론트엔드 테스트, 로컬 `npm run e2e`, PR CI가 통과한다.
+
+## Phase 53 — 모니터링 배포 (Render)
+**목표**: 배포한 Grafana에서 배포한 서비스의 상태와 오류를 본다.
+
+### 사전 준비 (사용자)
+- Grafana 관리자 비밀번호, Prometheus·Loki 인증 정보 생성과 보관
+- `render.yaml` 머지 후: 모니터링 서비스 4개 생성, 인증 정보와 서비스 주소 환경변수 입력
+- Vercel `NEXT_PUBLIC_FARO_URL`, Render 백엔드 OTLP 주소·인증 환경변수 입력
+
+### 백엔드
+- `micrometer-registry-otlp`를 추가하고, OTLP 주소가 있을 때만 메트릭을 보낸다. 로컬·테스트·CI에서는 꺼져 있다
+  - 보내는 주소와 인증 헤더는 환경변수로 받는다
+  - 시간 단위를 초로 맞추고, `service.name` 등 리소스 속성을 로컬 스크랩의 `job`·`application` 라벨과 같은 의미가 되게 정한다
+- 기존 `/actuator/prometheus`(management 포트)는 로컬 스택용으로 그대로 둔다
+- 테스트: OTLP 주소가 없으면 OTLP 레지스트리가 메트릭을 보내지 않는다
+
+### 모니터링
+- `monitoring/`에 서비스별 Dockerfile(Prometheus, Grafana, Loki, Alloy)을 두고, 기존 설정·대시보드·규칙 파일을 이미지에 복사한다. 이미지 버전은 `docker-compose.yml`과 같다
+- `render.yaml`에 네 서비스를 추가한다 (Free, Docker, `checksPass`, 각 `monitoring/` 하위 폴더 지정)
+- Prometheus: OTLP 수신을 켜고(`--web.enable-otlp-receiver`), 웹 설정의 기본 인증으로 쓰기·조회를 막는다. 배포용 설정에는 스크랩 대상이 없다
+- Loki: 자체 인증이 없으므로 기본 인증을 거는 프록시를 앞에 두거나 같은 효과의 방법을 정한다. ruler 규칙(`loki/rules/fake/alerts.yml`)을 포함한다
+- Alloy: Faro 수신 CORS에 Vercel 주소만 허용하고, 인증 정보를 붙여 Loki로 보낸다. 출력 형식은 로컬과 같게 둔다
+- Grafana: 익명 보기를 끄고 관리자 비밀번호를 환경변수로 받는다. 배포용 데이터 소스는 uid(`prometheus`, `loki`)를 그대로 두고 주소·인증만 환경변수로 받는다
+- 메트릭 이름 맞추기: 로컬에서 OTLP로 보낸 메트릭 이름과 기존 스크랩 이름을 비교한다. 설정으로 같게 만들 수 없는 것만 대시보드 쿼리와 `alerts.yml`·`alerts.test.yml`을 고친다
+- 서버 상태: push 방식에는 `up` 메트릭이 없으므로, 마지막 수신 시각 등으로 UP/DOWN을 판단하는 쿼리로 대시보드와 서버 다운 알림을 바꾼다. 로컬 스택에서도 같은 의미로 동작해야 한다
+
+### CI
+- `Monitoring config` job에 모니터링 Dockerfile 빌드 확인을 추가하고, `promtool check rules`·`test rules`가 바뀐 규칙으로 통과하게 한다
+
+### 문서
+- `README.md`: 모니터링 배포 구성, 환경변수, 접근 방법, push 방식의 메트릭 이름 차이, 무료 플랜 제약(데이터 유실, 잠든 동안 수집·알림 중단, 750시간 공유)
+- `CLAUDE.md`: 배포 모니터링의 인증 필수, 메트릭 이름이 바뀌면 배포·로컬 대시보드와 규칙을 함께 고친다
+
+### 완료 기준
+- spec.md 20번 4단계 성공 기준과 공통 기준을 만족한다.
+- 백엔드 테스트, `promtool` 검사, 로컬 모니터링 스택, PR CI가 통과한다.
 
 ---
 
