@@ -1201,3 +1201,150 @@
 - [x] 백엔드 테스트 전체 통과, `promtool` 검사·규칙 단위 테스트 통과
 - [x] 화면에서 낸 JS 오류가 `서비스 상태` 대시보드에 표시되는지 확인
 - [x] PR CI 통과
+
+---
+
+# v12 — 무료 배포 (spec.md 20번)
+
+`plan.md`의 Phase 50~53을 기준으로 한다. 서비스 하나씩 배포하고 검증한 뒤 다음 Phase로 넘어간다. 사용자 기능과 API는 바꾸지 않으며,
+로컬 실행·테스트·CI는 배포용 환경변수 없이 지금과 같게 동작해야 한다. "사전 준비 (사용자)"는 사용자가 직접 하는 계정·플랫폼 작업이다.
+
+## Phase 50 — DB 배포 (TiDB Cloud)
+
+### 사전 준비 (사용자)
+
+- [ ] TiDB Cloud 가입, Starter 클러스터 생성 (Render와 같거나 가까운 지역)
+- [ ] `reminder`·`reminder_e2e` DB 생성
+- [ ] 접속 정보 보관 (대화·저장소에 붙여 넣지 않음)
+
+### 백엔드
+
+- [ ] ID 크기를 생성 순서로 쓰는 정렬을 `createdAt` 기준으로 변경 (`ListMemberRepository` 등, 커서의 보조 키는 유지)
+- [ ] 테스트: ID 크기와 상관없이 생성 시각 순서로 정렬
+
+### 확인
+
+- [ ] 로컬 백엔드 → TiDB `reminder`: 테이블 생성, 한글·이모지·마감 시각 저장·조회
+- [ ] 테이블 문자셋·콜레이션, `datetime(6)`, 외래 키, 유니크 제약 확인
+- [ ] 로컬 백엔드 → TiDB `reminder_e2e`: `npm run e2e`(필수·보조) 통과
+
+### 문서
+
+- [ ] `README.md`: 배포 절(구성 표, 진행 순서), TiDB Cloud 준비, TLS JDBC URL 형식, 로컬 백엔드를 TiDB에 연결하는 방법
+- [ ] `CLAUDE.md`: ID 크기를 생성 순서로 쓰지 않음
+
+### 완료 기준 검증
+
+- [ ] spec.md 20번 1단계 성공 기준 확인
+- [ ] 백엔드 테스트(MySQL), PR CI 통과
+
+## Phase 51 — 백엔드 배포 (Render)
+
+### 사전 준비 (사용자)
+
+- [ ] Render 가입, 저장소 접근 권한 부여
+- [ ] 운영용 `JWT_SECRET` 생성·보관
+- [ ] (`render.yaml` 머지 후) Blueprint로 서비스 생성, 비밀 환경변수 입력, Auto-Deploy "After CI Checks Pass" 확인
+
+### 백엔드
+
+- [ ] `backend/Dockerfile`(멀티 스테이지, JRE 21, 메모리에 맞춘 JVM 옵션, 비root 실행, 버전 고정)과 `.dockerignore`
+- [ ] `application-prod.yml`: 필수 환경변수(기본값 없음), `Secure` 쿠키, `PORT`, SQL 디버그 로그 끄기
+- [ ] 테스트: `prod` 프로파일에서 필수 환경변수가 없으면 기동 실패
+- [ ] 배포한 Render에서 프록시 헤더 전달 방식 확인
+- [ ] 신뢰할 프록시가 붙인 값에서만 클라이언트 IP 판별 (프록시 구성은 설정, 프록시 없으면 `getRemoteAddr()`)
+- [ ] 테스트: 클라이언트가 보낸 `X-Forwarded-For`로 IP를 바꿀 수 없음
+
+### 배포 설정·CI
+
+- [ ] `render.yaml`: 백엔드 웹 서비스(Free, Docker, `rootDir: backend`, 지역, `autoDeployTrigger: checksPass`, 비밀 값 `sync: false`)
+- [ ] CI에 백엔드 Docker 이미지 빌드 확인 추가
+
+### 문서
+
+- [ ] `README.md`: Render 준비 순서, 백엔드 환경변수 표, Auto-Deploy 설정, 무료 플랜 제약
+- [ ] `CLAUDE.md`: `prod` 프로파일·환경변수 관례, 배포용 설정이 로컬·CI를 바꾸지 않을 것
+
+### 완료 기준 검증
+
+- [ ] Render 주소로 회원가입 → 로그인 → 토큰 재발급 → 리마인더 조회·저장
+- [ ] 리프레시 토큰 쿠키 `HttpOnly`·`Secure`
+- [ ] 외부에서 `/actuator/**` 접근 불가
+- [ ] 서로 다른 IP별 로그인 시도 제한, `X-Forwarded-For` 위조로 우회 불가
+- [ ] CI를 실패시킨 커밋이 Render에 배포되지 않음 (확인 후 되돌림)
+- [ ] 백엔드 테스트, PR CI 통과
+
+## Phase 52 — 프론트엔드 배포 (Vercel)
+
+### 사전 준비 (사용자)
+
+- [ ] Vercel 가입, 저장소 가져오기 (Root Directory `frontend`, 변경 없으면 배포 건너뛰기)
+- [ ] 환경변수 `BACKEND_ORIGIN`, `NEXT_PUBLIC_API_BASE_URL`(빈 값) 입력
+- [ ] Deployment Checks 사용 가능 여부 확인 (안 되면 Deploy Hook 생성, GitHub Secrets 등록)
+
+### 프론트엔드
+
+- [ ] `next.config.ts`: `BACKEND_ORIGIN`이 있을 때만 `/api/:path*` rewrite
+- [ ] `lib/api.ts` 테스트: `NEXT_PUBLIC_API_BASE_URL`이 빈 값이면 같은 출처로 요청
+- [ ] 백엔드가 잠든 뒤 첫 요청 실패·지연 시 오류 안내와 다시 시도로 회복 확인
+
+### 백엔드
+
+- [ ] Vercel → Render 프록시 헤더 확인, 신뢰할 프록시 설정 맞추기
+- [ ] 테스트: Render로 직접 보낸 요청의 위조 헤더로 IP를 바꿀 수 없음
+
+### CI 통과 후 배포
+
+- [ ] Deployment Checks에 CI job 등록, 또는 `vercel.json`으로 `master` 자동 배포를 끄고 CI 통과 후 Deploy Hook job 추가
+- [ ] CI를 실패시킨 커밋이 운영에 반영되지 않음 (확인 후 되돌림)
+
+### 문서
+
+- [ ] `README.md`: Vercel 준비 순서, 프론트엔드 환경변수, 같은 출처 프록시 구조, CI 통과 후 배포 방식
+
+### 완료 기준 검증
+
+- [ ] Vercel 주소에서 회원가입부터 리스트 공유·반복 일정까지 동작, 새로고침 후 로그인 유지
+- [ ] Vercel 경유·Render 직접 요청 모두 위조 헤더로 로그인 시도 제한 우회 불가
+- [ ] 프론트엔드 테스트, 로컬 `npm run e2e`(MySQL), PR CI 통과
+
+## Phase 53 — 모니터링 배포 (Render)
+
+### 사전 준비 (사용자)
+
+- [ ] Grafana 관리자 비밀번호, Prometheus·Loki 인증 정보 생성·보관
+- [ ] (`render.yaml` 머지 후) 모니터링 서비스 4개 생성, 인증 정보·서비스 주소 환경변수 입력
+- [ ] Vercel `NEXT_PUBLIC_FARO_URL`, Render 백엔드 OTLP 주소·인증 환경변수 입력
+
+### 백엔드
+
+- [ ] `micrometer-registry-otlp` 추가, OTLP 주소가 있을 때만 전송(주소·인증 헤더 환경변수, 시간 단위 초, 리소스 속성)
+- [ ] 테스트: OTLP 주소가 없으면 전송하지 않음
+
+### 모니터링
+
+- [ ] `monitoring/`에 Prometheus·Grafana·Loki·Alloy Dockerfile (기존 설정 복사, `docker-compose.yml`과 같은 버전)
+- [ ] `render.yaml`에 모니터링 서비스 4개 추가 (`checksPass`)
+- [ ] Prometheus: OTLP 수신, 기본 인증
+- [ ] Loki: 인증 적용, ruler 규칙 포함
+- [ ] Alloy: Faro 수신 CORS를 Vercel 주소로 제한, Loki 인증 정보
+- [ ] Grafana: 익명 보기 끄기, 관리자 비밀번호 환경변수, 배포용 데이터 소스(uid 유지, 주소·인증 환경변수)
+- [ ] OTLP 메트릭 이름과 기존 스크랩 이름 비교, 다른 것만 대시보드·`alerts.yml`·`alerts.test.yml` 수정
+- [ ] `up` 대신 쓸 서버 상태 판단으로 대시보드와 서버 다운 알림 변경 (로컬 스택에서도 같은 의미)
+
+### CI
+
+- [ ] `Monitoring config` job에 모니터링 Dockerfile 빌드 확인 추가, `promtool check rules`·`test rules` 통과
+
+### 문서
+
+- [ ] `README.md`: 모니터링 배포 구성, 환경변수, 접근 방법, 메트릭 이름 차이, 무료 플랜 제약
+- [ ] `CLAUDE.md`: 배포 모니터링 인증 필수, 메트릭 이름 변경 시 배포·로컬 대시보드와 규칙 함께 수정
+
+### 완료 기준 검증
+
+- [ ] 배포한 Grafana 로그인 후 `서비스 상태` 대시보드에 배포한 백엔드·프론트엔드 데이터 표시, 비로그인 시 조회 불가
+- [ ] 화면에서 낸 JS 오류가 배포한 Grafana에 표시
+- [ ] 인증 없이 Prometheus·Loki 쓰기·조회 불가
+- [ ] 로컬 모니터링 스택에서 대시보드·알림 규칙 동작, `promtool` 검사·규칙 단위 테스트 통과
+- [ ] 백엔드 테스트, PR CI 통과
