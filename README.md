@@ -17,7 +17,7 @@ Apple Reminders의 핵심 사용 경험(리스트, 리마인더, 완료 처리, 
 
 | 구분 | 스택 |
 |---|---|
-| 백엔드 | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, MySQL 8.4, Lombok, Actuator·Micrometer(Prometheus) |
+| 백엔드 | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, MySQL 8.4(배포는 MariaDB 10.11), Lombok, Actuator·Micrometer(Prometheus) |
 | 프론트엔드 | Next.js(App Router), TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, React Hook Form, date-fns |
 
 ## 사전 준비
@@ -299,6 +299,84 @@ npm run e2e:ui                    # 디버그용 UI 모드
 - **Frontend lint & build**: `package.json`의 Volta Node 버전에서 `npm ci` → `npm run lint` → `npm test` → `npm run build`(타입 검사 포함)
 - **E2E essential**: MySQL 서비스 컨테이너(`mysql:8.4`, DB `reminder_e2e`)를 띄우고 `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`를 job 환경 변수로 주입한 뒤, JDK 21과 Node에서 `frontend`·`e2e`의 `npm ci` → `npm run typecheck` → `npx playwright install --with-deps chromium` → `npm run e2e:essential`, 실패하면 리포트와 실패 화면·trace를 아티팩트(`e2e-essential-report`)로 업로드
 - **E2E supplementary**: 같은 준비(MySQL 서비스 컨테이너 포함) 후 `npm run e2e:supplementary`, 실패하면 아티팩트(`e2e-supplementary-report`)로 업로드. 두 E2E job은 병렬로 실행되며, 브랜치별로 실행할 job을 고를 수 있도록 나눠 둡니다
+
+## 배포 (클라우드타입)
+
+프론트엔드, 백엔드, DB를 클라우드타입 무료 플랜에 배포합니다. 저장소를 나누지 않고 서비스마다 폴더를 지정해 배포하며, DB → 백엔드 → 프론트엔드 순서로 하나씩 배포하고 확인합니다.
+로컬 실행, 백엔드 테스트, E2E, CI는 배포 설정 없이 지금처럼 MySQL에서 동작합니다.
+
+| 순서 | 서비스 | 플랫폼 | 비고 |
+|---|---|---|---|
+| 1 | DB | 클라우드타입 MariaDB 10.11 | 로컬·테스트·CI는 MySQL 8.4 유지 |
+| 2 | 백엔드 | 클라우드타입 (Dockerfile, 폴더 `backend`) | Phase 51 |
+| 3 | 프론트엔드 | 클라우드타입 (Dockerfile, 폴더 `frontend`) | Phase 52 |
+
+무료 플랜 제약
+- 카드를 등록해야 무료 리소스를 쓸 수 있습니다.
+- 서비스는 매일 한 번 자동으로 중지되고, 중지된 동안에는 쓸 수 없습니다. 무료 리소스는 언제든 재시작될 수 있습니다.
+- 서비스 3개가 메모리 1GB를 나눠 씁니다.
+
+DB 비밀번호 같은 비밀 값은 저장소에 두지 않고 클라우드타입 환경변수, GitHub Secrets, 로컬 셸에만 넣습니다.
+
+### 1. DB (클라우드타입 MariaDB)
+
+클라우드타입 프로젝트에 MariaDB 서비스를 만듭니다. 버전은 무료 플랜에서 고를 수 있는 LTS인 **10.11**로 고정합니다(11.2는 지원이 끝난 단기 버전).
+
+| 항목 | 값 |
+|---|---|
+| Root Password | 강한 비밀번호 (앱에서는 쓰지 않음) |
+| Database Name | `reminder` |
+| Username / Password | 앱 전용 계정과 root와 다른 강한 비밀번호 |
+| Timezone | `UTC` |
+| Config (my.cnf) | 아래 설정 |
+
+```ini
+[mysqld]
+character-set-server = utf8mb4
+collation-server = utf8mb4_uca1400_ai_ci
+default-time-zone = '+00:00'
+```
+
+- `utf8mb4_uca1400_ai_ci`는 로컬 MySQL의 `utf8mb4_0900_ai_ci`처럼 대소문자·악센트를 구분하지 않는 MariaDB 콜레이션입니다. MariaDB는 `utf8mb4_0900_ai_ci`를 지원하지 않습니다.
+- 서비스를 만든 뒤 클라우드타입 터미널에서 설정이 적용됐는지 확인합니다. 값이 다르면 my.cnf를 고치고 재시작합니다.
+  터미널 클라이언트는 기본 연결 문자셋이 `utf8mb3`일 수 있어 이모지를 넣으면 `ERROR 1366`이 나므로 `utf8mb4`로 접속합니다(앱의 JDBC 드라이버는 항상 `utf8mb4`).
+  ```bash
+  mariadb --default-character-set=utf8mb4 -u <앱 계정> -p reminder
+  ```
+  ```sql
+  SELECT VERSION(), @@character_set_server, @@collation_server, @@time_zone;
+  SHOW CREATE DATABASE reminder;
+  ```
+  현재 서비스의 확인 결과는 버전 `10.11.20`, 문자셋 `utf8mb4`, 콜레이션 `utf8mb4_uca1400_ai_ci`, 시간대 `+00:00`이며, `reminder` DB도 같은 문자셋·콜레이션입니다.
+- 접속 정보(내부 호스트, 포트, 계정, 비밀번호)는 비밀번호 관리자에 보관합니다. DB는 클라우드타입 내부망에서만 접속하고, 외부 접속은 열지 않습니다.
+
+백엔드는 MariaDB 드라이버(`mariadb-java-client`)로 접속하며, `DB_URL`이 `jdbc:mariadb://`로 시작하면 Hibernate가 MariaDB 방언을 고릅니다. 문자셋은 서버 설정을 따르므로 URL 옵션은 필요 없습니다.
+MariaDB 드라이버는 접속 URL에 계정과 비밀번호를 붙여 돌려주므로, 이를 기동 로그에 찍는 Hibernate 접속 정보 로그(`org.hibernate.orm.connections.pooling`)는 `warn`으로 꺼 둡니다.
+
+| 환경 변수 | 값 |
+|---|---|
+| `DB_URL` | `jdbc:mariadb://<내부 호스트>:<포트>/reminder` |
+| `DB_USERNAME` | 앱 전용 계정 |
+| `DB_PASSWORD` | 앱 전용 계정 비밀번호 |
+
+#### 로컬 MariaDB로 확인하기
+
+백엔드 테스트(`MariaDbCompatibilityTest`)는 Testcontainers로 클라우드타입과 같은 버전(`mariadb:10.11.20`)을 띄워, MariaDB 드라이버·방언 선택, 테이블 문자셋, 기동 로그에 DB 비밀번호가 남지 않는지를 확인합니다.
+화면 흐름은 같은 버전의 MariaDB 컨테이너를 띄우고 E2E를 그 DB로 실행해 확인합니다. 포트는 공용 MySQL과 겹치지 않게 `3307`을 씁니다.
+
+```bash
+docker run -d --name reminder-mariadb -p 3307:3306 \
+  -e MARIADB_ROOT_PASSWORD=<로컬 전용 root 비밀번호> \
+  -e MARIADB_DATABASE=reminder_e2e \
+  -e MARIADB_USER=reminder -e MARIADB_PASSWORD=reminder-local-pw \
+  mariadb:10.11.20 \
+  --character-set-server=utf8mb4 --collation-server=utf8mb4_uca1400_ai_ci --default-time-zone=+00:00
+
+cd e2e
+DB_URL=jdbc:mariadb://localhost:3307/reminder_e2e npm run e2e   # PowerShell: $env:DB_URL="jdbc:mariadb://localhost:3307/reminder_e2e"; npm run e2e
+
+docker rm -f reminder-mariadb   # 확인이 끝나면 삭제
+```
 
 ## API 명세
 
