@@ -83,6 +83,7 @@
 - DB는 MySQL이다. 접속 정보는 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` 환경변수로 받고, `application.yml`에는 로컬 공용 MySQL(`localhost:3306`)용 기본값만 둔다. 로컬 기본값에는 다른 곳에서 쓰는 비밀번호를 넣지 않는다.
 - 로컬은 `README.md`에 설명된 공용 MySQL을 쓰며, 이 저장소의 `docker-compose.yml`에 MySQL 서비스를 두지 않는다. 로컬 MySQL 설정(계정, 문자셋, 시간대, E2E용 DB)을 바꾸면 `README.md`의 공용 MySQL 준비 방법과 CI의 E2E MySQL 서비스를 함께 맞춘다.
 - H2를 다시 들이지 않는다. 백엔드 테스트는 Testcontainers MySQL에서 실행한다.
+- 배포 DB는 클라우드타입 MariaDB(10.11)이고, 로컬·테스트·CI는 MySQL이다. MySQL 전용 기능(네이티브 쿼리, JSON 컬럼, MySQL 전용 함수 등)을 쓰면 `README.md`의 로컬 MariaDB 방법으로 E2E를 돌려 확인한다. MariaDB 버전을 바꾸면 `MariaDbCompatibilityTest`의 이미지와 `README.md`를 함께 맞춘다.
 
 ### API 명세
 

@@ -69,3 +69,4 @@ logging:
     console: '[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%-5level] [%thread] [%logger{0}:%line] [%X{request_id:-startup}] - %msg%n'
   level:
     org.hibernate.SQL: debug
+    org.hibernate.orm.connections.pooling: warn

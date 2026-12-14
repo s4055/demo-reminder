@@ -1213,33 +1213,33 @@
 
 ### 사전 준비 (사용자)
 
-- [ ] 클라우드타입 가입, 카드 등록, 프로젝트 생성
-- [ ] 무료 플랜에서 MariaDB를 만들 수 있는지 확인, MariaDB 서비스 생성 (버전 고정·기록)
-- [ ] `reminder` DB(`utf8mb4`)와 앱 계정 생성
-- [ ] 접속 정보 보관 (대화·저장소에 붙여 넣지 않음)
-- [ ] 자동 중지 후 재시작했을 때 DB 데이터가 남는지 확인
+- [x] 클라우드타입 가입, 카드 등록, 프로젝트 생성
+- [x] 무료 플랜에서 MariaDB를 만들 수 있는지 확인, MariaDB 서비스 생성 (버전 고정·기록: 10.11.20)
+- [x] `reminder` DB(`utf8mb4`)와 앱 계정 생성
+- [x] 접속 정보 보관 (대화·저장소에 붙여 넣지 않음)
+- [x] 자동 중지 후 재시작했을 때 DB 데이터가 남는지 확인
 
 ### 백엔드
 
-- [ ] `mariadb-java-client` 런타임 의존성 추가 (로컬·테스트는 MySQL 드라이버 유지)
-- [ ] 테스트: `jdbc:mariadb://` URL에서 MariaDB 방언 선택 (Testcontainers MariaDB, 클라우드타입과 같은 버전)
+- [x] `mariadb-java-client` 런타임 의존성 추가 (로컬·테스트는 MySQL 드라이버 유지)
+- [x] 테스트: `jdbc:mariadb://` URL에서 MariaDB 방언 선택 (Testcontainers MariaDB, 클라우드타입과 같은 버전)
 
 ### 확인
 
-- [ ] 클라우드타입 MariaDB의 서버 기본 문자셋 확인 (`utf8mb4`가 아니면 맞추는 방법 결정)
-- [ ] 로컬 백엔드 → 로컬 MariaDB 컨테이너: 테이블 생성, 한글·이모지·마감 시각 저장·조회
-- [ ] 테이블 문자셋·콜레이션, `datetime(6)`, 외래 키, 유니크 제약이 MySQL과 같은지 확인
-- [ ] 로컬 백엔드 → 로컬 MariaDB 컨테이너: `npm run e2e`(필수·보조) 통과
+- [x] 클라우드타입 MariaDB의 서버 기본 문자셋 확인 (`utf8mb4`가 아니면 맞추는 방법 결정)
+- [x] 로컬 백엔드 → 로컬 MariaDB 컨테이너: 테이블 생성, 한글·이모지·마감 시각 저장·조회
+- [x] 테이블 문자셋·콜레이션, `datetime(6)`, 외래 키, 유니크 제약이 MySQL과 같은지 확인
+- [x] 로컬 백엔드 → 로컬 MariaDB 컨테이너: `npm run e2e`(필수·보조) 통과
 
 ### 문서
 
-- [ ] `README.md`: 배포 절(구성 표, 진행 순서, 무료 플랜 제약), 클라우드타입 MariaDB 준비, MariaDB JDBC URL 형식, 로컬 MariaDB로 E2E 실행 방법, 자동 중지 후 데이터 유지 확인 결과
-- [ ] `CLAUDE.md`: 배포 DB는 MariaDB, 로컬·테스트·CI는 MySQL, MySQL 전용 기능을 쓰면 MariaDB E2E로 확인
+- [x] `README.md`: 배포 절(구성 표, 진행 순서, 무료 플랜 제약), 클라우드타입 MariaDB 준비, MariaDB JDBC URL 형식, 로컬 MariaDB로 E2E 실행 방법, 자동 중지 후 데이터 유지 확인 결과
+- [x] `CLAUDE.md`: 배포 DB는 MariaDB, 로컬·테스트·CI는 MySQL, MySQL 전용 기능을 쓰면 MariaDB E2E로 확인
 
 ### 완료 기준 검증
 
-- [ ] spec.md 20번 1단계 성공 기준 확인
-- [ ] 백엔드 테스트, PR CI 통과
+- [x] spec.md 20번 1단계 성공 기준 확인
+- [x] 백엔드 테스트, PR CI 통과
 
 ## Phase 51 — 백엔드 배포 (클라우드타입)
 
