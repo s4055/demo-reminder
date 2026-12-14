@@ -349,6 +349,7 @@ default-time-zone = '+00:00'
   ```
   현재 서비스의 확인 결과는 버전 `10.11.20`, 문자셋 `utf8mb4`, 콜레이션 `utf8mb4_uca1400_ai_ci`, 시간대 `+00:00`이며, `reminder` DB도 같은 문자셋·콜레이션입니다.
 - 접속 정보(내부 호스트, 포트, 계정, 비밀번호)는 비밀번호 관리자에 보관합니다. DB는 클라우드타입 내부망에서만 접속하고, 외부 접속은 열지 않습니다.
+- 자동 중지 후 데이터 유지: 무료 플랜의 자동 중지 뒤 MariaDB 서비스가 재시작돼도 넣어 둔 데이터가 그대로 남는 것을 확인했습니다. 임시 디스크가 초기화되는 것과 달리 DB 데이터는 유지됩니다.
 
 백엔드는 MariaDB 드라이버(`mariadb-java-client`)로 접속하며, `DB_URL`이 `jdbc:mariadb://`로 시작하면 Hibernate가 MariaDB 방언을 고릅니다. 문자셋은 서버 설정을 따르므로 URL 옵션은 필요 없습니다.
 MariaDB 드라이버는 접속 URL에 계정과 비밀번호를 붙여 돌려주므로, 이를 기동 로그에 찍는 Hibernate 접속 정보 로그(`org.hibernate.orm.connections.pooling`)는 `warn`으로 꺼 둡니다.
