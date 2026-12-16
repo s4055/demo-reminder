@@ -85,6 +85,14 @@
 - H2를 다시 들이지 않는다. 백엔드 테스트는 Testcontainers MySQL에서 실행한다.
 - 배포 DB는 클라우드타입 MariaDB(10.11)이고, 로컬·테스트·CI는 MySQL이다. MySQL 전용 기능(네이티브 쿼리, JSON 컬럼, MySQL 전용 함수 등)을 쓰면 `README.md`의 로컬 MariaDB 방법으로 E2E를 돌려 확인한다. MariaDB 버전을 바꾸면 `MariaDbCompatibilityTest`의 이미지와 `README.md`를 함께 맞춘다.
 
+### 배포(`prod` 프로파일)
+
+- 배포용 설정은 `application-prod.yml`과 `backend/Dockerfile`에만 둔다. 로컬 실행, 백엔드 테스트, E2E, CI가 배포용 환경변수 없이 지금처럼 동작해야 하므로 `application.yml`의 로컬 기본값과 테스트·CI 설정을 배포에 맞춰 바꾸지 않는다.
+- 운영에 필요한 비밀 값(`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`)은 `application-prod.yml`에 기본값 없이 두고 `app.required-properties`에 적는다. 필수 값을 추가하면 이 목록과 `ProdProfileTest`, `README.md`의 환경변수 표를 함께 고친다.
+- 비밀 값은 클라우드타입 배포환경 시크릿에 두고 배포 워크플로에서는 시크릿 이름으로만 참조한다. GitHub Secrets에는 클라우드타입 API 키(`CLOUDTYPE_TOKEN`)만 둔다. 워크플로·문서에 비밀 값 원문을 쓰지 않는다.
+- 배포 job은 CI의 모든 job을 `needs`로 기다리고 `master` 푸시에서만 실행한다. CI job을 추가하면 `needs`에도 넣고, 배포 액션은 커밋 SHA로 고정한다.
+- 클라이언트 IP는 신뢰할 프록시가 덮어쓰는 `X-Real-IP`에서만 얻는다(`server.tomcat.remoteip`). 클라이언트가 바꿀 수 있는 `X-Forwarded-For`·`Forwarded`를 직접 읽지 않고, 코드는 `getRemoteAddr()`를 쓴다. 프록시 구성이나 판별 규칙을 바꾸면 `ClientIpTest`를 함께 고친다.
+
 ### API 명세
 
 - API를 추가하거나 변경할 때는 `backend/openapi.yml`도 같은 작업 안에서 함께 갱신한다.
