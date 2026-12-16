@@ -1,0 +1,21 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+app:
+  required-properties: DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET
+  auth:
+    login-attempt:
+      store: memory
+  jwt:
+    secret: ${JWT_SECRET}
+    cookie-secure: true
+
+logging:
+  level:
+    org.hibernate.SQL: info

@@ -1245,22 +1245,22 @@
 
 ### 사전 준비 (사용자)
 
-- [ ] 운영용 `JWT_SECRET` 생성·보관
-- [ ] 클라우드타입 API 키 발급, GitHub Secrets 등록, 저장소 접근 권한 부여
-- [ ] 백엔드 서비스 비밀 환경변수 입력, push 자동 배포 끄기
+- [x] 운영용 `JWT_SECRET` 생성·보관
+- [x] 클라우드타입 API 키 발급, GitHub Secrets 등록, 저장소 접근 권한 부여
+- [x] 백엔드 서비스 비밀 환경변수 입력, push 자동 배포 끄기
 
 ### 백엔드
 
-- [ ] `backend/Dockerfile`(멀티 스테이지, JRE 21, 배정 메모리에 맞춘 JVM 옵션, 비root 실행, 버전 고정)과 `.dockerignore`
-- [ ] `application-prod.yml`: 필수 환경변수(기본값 없음), `Secure` 쿠키, 포트 `8080`, SQL 디버그 로그 끄기, 로그인 시도 기록 `memory`
-- [ ] 테스트: `prod` 프로파일에서 필수 환경변수가 없으면 기동 실패
+- [x] `backend/Dockerfile`(멀티 스테이지, JRE 21, 배정 메모리에 맞춘 JVM 옵션, 비root 실행, 버전 고정)과 `.dockerignore`
+- [x] `application-prod.yml`: 필수 환경변수(기본값 없음), `Secure` 쿠키, 포트 `8080`, SQL 디버그 로그 끄기, 로그인 시도 기록 `memory`
+- [x] 테스트: `prod` 프로파일에서 필수 환경변수가 없으면 기동 실패
 - [ ] 배포한 클라우드타입에서 프록시 헤더 전달 방식 확인
 - [ ] 신뢰할 프록시가 붙인 값에서만 클라이언트 IP 판별 (프록시 구성은 설정, 프록시 없으면 `getRemoteAddr()`)
 - [ ] 테스트: 클라이언트가 보낸 `X-Forwarded-For`로 IP를 바꿀 수 없음
 
 ### 배포 설정·CI
 
-- [ ] CI에 백엔드 Docker 이미지 빌드 확인 추가
+- [x] CI에 백엔드 Docker 이미지 빌드 확인 추가
 - [ ] 배포 job: CI 전체 통과 후(`needs`) `master` push에서만 클라우드타입 배포 액션 실행 (서비스 설정 포함, `backend/` 변경 없으면 건너뜀, 액션 버전 고정)
 
 ### 문서

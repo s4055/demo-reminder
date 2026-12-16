@@ -1,0 +1,11 @@
+.gradle/
+build/
+data/
+bin/
+out/
+.idea/
+*.iml
+.vscode/
+HELP.md
+Dockerfile
+.dockerignore
