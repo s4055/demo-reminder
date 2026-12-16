@@ -95,10 +95,11 @@ cd backend
   회원가입·로그인·재발급·로그아웃을 제외한 모든 API는 유효한 액세스 토큰이 필요합니다.
 - 리프레시 토큰은 DB에 SHA-256 해시로만 저장하고 재발급할 때마다 교체합니다. 이미 교체·폐기된 토큰이 다시 쓰이면 탈취로 보고
   해당 사용자의 리프레시 토큰을 모두 폐기하므로 다시 로그인해야 합니다. 만료된 토큰은 로그인과 재발급 때 정리합니다.
-- 서명 키는 `app.jwt.secret`(32바이트 이상)이며 로컬 전용 기본값이 있습니다. 운영에서는 `JWT_SECRET` 환경 변수로 주입하고,
-  HTTPS 환경이면 `JWT_COOKIE_SECURE=true`로 리프레시 쿠키에 `Secure`를 붙입니다.
+- 서명 키는 `app.jwt.secret`(32바이트 이상)이며 로컬 전용 기본값이 있습니다. 운영(`prod` 프로파일)에서는 `JWT_SECRET` 환경 변수가 필수이고,
+  리프레시 쿠키에 항상 `Secure`를 붙입니다. 로컬에서 HTTPS로 확인할 때는 `JWT_COOKIE_SECURE=true`로 켤 수 있습니다.
 - 로그인 시도 제한: 15분 안에 같은 이메일로 5번, 같은 IP에서 20번 실패하면 15분 동안 로그인을 막고 429와 `Retry-After` 헤더로 응답합니다.
   기준값은 `app.auth.login-attempt`(`max-failures-per-email`, `max-failures-per-ip`, `window`, `lock-duration`)로 바꿀 수 있습니다.
+- 로그인 시도 제한의 IP는 로컬에서는 접속한 주소(`getRemoteAddr()`)이고, 운영에서는 신뢰할 프록시(클라우드타입 입구)가 넣어 준 `X-Real-IP`입니다([클라이언트 IP](#클라이언트-ip) 참고).
 - 로그인 시도 기록 저장소는 `app.auth.login-attempt.store`(환경 변수 `LOGIN_ATTEMPT_STORE`)로 고릅니다.
   - `memory`(기본값): 서버 메모리에 두므로 Redis 없이 실행되지만, 재시작하면 초기화되고 서버를 여러 대 띄우면 서버끼리 공유하지 않습니다.
   - `redis`: 모든 서버가 같은 Redis(`REDIS_HOST`, `REDIS_PORT`, 기본 `localhost:6379`)에 기록해 실패 횟수와 차단을 공유합니다. 만료는 Redis TTL로 처리합니다.
@@ -299,6 +300,8 @@ npm run e2e:ui                    # 디버그용 UI 모드
 - **Frontend lint & build**: `package.json`의 Volta Node 버전에서 `npm ci` → `npm run lint` → `npm test` → `npm run build`(타입 검사 포함)
 - **E2E essential**: MySQL 서비스 컨테이너(`mysql:8.4`, DB `reminder_e2e`)를 띄우고 `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`를 job 환경 변수로 주입한 뒤, JDK 21과 Node에서 `frontend`·`e2e`의 `npm ci` → `npm run typecheck` → `npx playwright install --with-deps chromium` → `npm run e2e:essential`, 실패하면 리포트와 실패 화면·trace를 아티팩트(`e2e-essential-report`)로 업로드
 - **E2E supplementary**: 같은 준비(MySQL 서비스 컨테이너 포함) 후 `npm run e2e:supplementary`, 실패하면 아티팩트(`e2e-supplementary-report`)로 업로드. 두 E2E job은 병렬로 실행되며, 브랜치별로 실행할 job을 고를 수 있도록 나눠 둡니다
+- **Backend image**: `backend/Dockerfile`로 이미지를 빌드하고, root가 아닌 사용자로 실행되는지와 필수 환경변수 없이 띄우면 기동에 실패하는지 확인
+- **Deploy backend**: `master` 푸시에서만, 위 job이 모두 통과한 뒤 `backend/`가 바뀌었으면 클라우드타입에 배포([CI 통과 후 배포](#ci-통과-후-배포) 참고). PR에서는 건너뜁니다
 
 ## 배포 (클라우드타입)
 
@@ -316,7 +319,7 @@ npm run e2e:ui                    # 디버그용 UI 모드
 - 서비스는 매일 한 번 자동으로 중지되고, 중지된 동안에는 쓸 수 없습니다. 무료 리소스는 언제든 재시작될 수 있습니다.
 - 서비스 3개가 메모리 1GB를 나눠 씁니다.
 
-DB 비밀번호 같은 비밀 값은 저장소에 두지 않고 클라우드타입 환경변수, GitHub Secrets, 로컬 셸에만 넣습니다.
+DB 비밀번호 같은 비밀 값은 저장소에 두지 않습니다. 앱이 쓰는 비밀 값은 클라우드타입 배포환경 시크릿에, 배포에 쓰는 클라우드타입 API 키만 GitHub Secrets에 넣고, 저장소에는 이름만 적습니다.
 
 ### 1. DB (클라우드타입 MariaDB)
 
@@ -378,6 +381,70 @@ DB_URL=jdbc:mariadb://localhost:3307/reminder_e2e npm run e2e   # PowerShell: $e
 
 docker rm -f reminder-mariadb   # 확인이 끝나면 삭제
 ```
+
+### 2. 백엔드 (클라우드타입)
+
+백엔드는 `backend/Dockerfile`로 이미지를 만들어 `prod` 프로파일로 실행합니다. 클라우드타입의 push 자동 배포는 쓰지 않고, CI가 모두 통과한 커밋만 GitHub Actions가 배포합니다.
+
+#### 준비 순서
+
+1. 운영용 `JWT_SECRET`을 만듭니다(32바이트 이상, 예: `openssl rand -base64 48`). 로컬 기본값이나 다른 곳에서 쓰는 값을 재사용하지 않습니다.
+2. 클라우드타입 **스페이스 설정 → 인증**에서 API 키를 만들고, 저장소 **Settings → Secrets and variables → Actions**에 `CLOUDTYPE_TOKEN`으로 등록합니다.
+3. 클라우드타입 배포환경(`main`) **설정 → 시크릿**에 아래 시크릿을 저장합니다.
+4. 프로젝트에 **Dockerfile** 템플릿으로 서비스를 만듭니다. Spring Boot 템플릿은 클라우드타입이 직접 빌드하므로 이 저장소의 Dockerfile(JVM 메모리 옵션, 비root 실행)이 쓰이지 않습니다.
+   - 서브 디렉토리 `backend`, Port `8080` (management 포트 `8090`은 열지 않음)
+5. `master`에 `backend/` 변경이 들어가면 CI 통과 후 자동으로 배포됩니다. 서비스 설정은 워크플로(`.github/workflows/ci.yml`의 `deploy-backend`)가 배포할 때마다 덮어쓰므로, 화면이 아니라 워크플로에서 바꿉니다.
+
+| 환경 변수 | 클라우드타입 시크릿 | 값 |
+|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | (워크플로에 직접) | `prod` (이미지 기본값도 `prod`) |
+| `DB_URL` | `db-url` | `jdbc:mariadb://<MariaDB 내부 호스트>:<포트>/reminder` |
+| `DB_USERNAME` | `db-username` | 앱 전용 계정 |
+| `DB_PASSWORD` | `db-password` | 앱 전용 계정 비밀번호 |
+| `JWT_SECRET` | `jwt-secret` | 운영 전용 서명 키 |
+
+| GitHub Secrets | 값 |
+|---|---|
+| `CLOUDTYPE_TOKEN` | 클라우드타입 API 키 |
+
+#### `prod` 프로파일
+
+`application-prod.yml`은 배포에서만 쓰며, 로컬 실행·테스트·E2E·CI는 이 파일 없이 지금처럼 동작합니다.
+
+- `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`은 기본값이 없습니다. 하나라도 없거나 비어 있으면 `Required properties are not set: ...` 메시지로 빠진 이름을 모두 알리고 기동하지 않습니다(`app.required-properties`).
+- 리프레시 쿠키 `Secure` 고정, 앱 포트 `8080`, SQL 디버그 로그 끔, 로그인 시도 기록 `memory` 고정(Redis는 배포하지 않음).
+
+#### 이미지와 메모리
+
+- 멀티 스테이지 빌드(JDK로 `bootJar` → `eclipse-temurin:21.0.13_9-jre-noble`로 실행), 비root 사용자 `app`으로 실행합니다.
+- JVM 힙은 컨테이너 메모리의 60%(`-XX:MaxRAMPercentage=60`)이고, SerialGC를 쓰며 메모리가 부족하면 바로 종료해 재시작되게 합니다(`-XX:+ExitOnOutOfMemoryError`). 옵션은 `JAVA_TOOL_OPTIONS`로 바꿀 수 있습니다.
+- 로컬에서 메모리를 512MB로 제한했을 때 기동 후 약 340MB를 썼습니다.
+
+#### CI 통과 후 배포
+
+- `Deploy backend` job은 CI의 다른 job(`needs`)이 모두 통과한 뒤 `master` 푸시에서만 실행됩니다. 하나라도 실패하면 배포하지 않습니다.
+- 푸시 전후 커밋 사이에 `backend/` 변경이 없으면 배포 단계를 건너뜁니다.
+- CI가 검사한 커밋(`github.sha`)을 배포하므로, CI 도중 들어온 다른 커밋이 대신 배포되지 않습니다.
+- 배포 액션(`cloudtype-github-actions/deploy`)은 태그가 아니라 커밋 SHA로 고정합니다.
+
+#### 클라이언트 IP
+
+클라우드타입 입구(프록시)를 거친 요청에서 확인한 헤더 처리는 다음과 같습니다.
+
+| 클라이언트가 보낸 헤더 | 백엔드가 받는 값 |
+|---|---|
+| `X-Real-IP` | 입구가 실제 클라이언트 IP로 덮어씀 |
+| `X-Forwarded-For` | 지워지고 `X-Original-Forwarded-For`로 전달됨 |
+| `Forwarded` | 그대로 통과 |
+
+그래서 `prod`에서는 신뢰할 프록시에서 온 요청의 `X-Real-IP`만 클라이언트 IP로 씁니다(`server.forward-headers-strategy: native`, `server.tomcat.remoteip.remote-ip-header: X-Real-IP`). `X-Forwarded-For`와 `Forwarded`는 읽지 않습니다.
+신뢰할 프록시는 Tomcat 기본값인 사설망 대역이며 `server.tomcat.remoteip.internal-proxies`로 바꿀 수 있습니다. 로컬에서는 프록시 헤더를 모두 무시하고 접속한 주소를 씁니다.
+
+#### 무료 플랜에서 알아 둘 점
+
+- 매일 자동 중지되면 백엔드도 멈춥니다. 다시 쓰려면 클라우드타입 서비스 화면에서 시작합니다.
+- 로그인 시도 기록(`memory`)은 서버 메모리에 있으므로 재시작하면 초기화됩니다.
+- 배포 주소에서 확인한 결과: 회원가입 → 로그인 → 토큰 재발급 → 리마인더 저장·조회, 리프레시 쿠키 `Secure; HttpOnly; SameSite=Lax`, 외부에서 `/actuator/**` 404, 서로 다른 IP별 로그인 시도 제한과 위조 헤더로 우회 불가.
 
 ## API 명세
 
