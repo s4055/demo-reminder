@@ -43,6 +43,25 @@ jobs:
             backend/build/reports/tests/test
             backend/build/test-results/test
 
+  backend-image:
+    name: Backend image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t reminder-backend:ci backend
+
+      - name: Check non-root user
+        run: test "$(docker run --rm --entrypoint id reminder-backend:ci -u)" != "0"
+
+      - name: Check startup fails without required variables
+        run: |
+          if docker run --rm reminder-backend:ci > startup.log 2>&1; then
+            echo "Image started without required variables"; exit 1
+          fi
+          grep -q "Required properties are not set: DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET" startup.log
+
   frontend:
     name: Frontend lint & build
     runs-on: ubuntu-latest
@@ -232,3 +251,54 @@ jobs:
           path: |
             e2e/playwright-report
             e2e/test-results
+
+  deploy-backend:
+    name: Deploy backend
+    needs: [backend, backend-image, frontend, monitoring, e2e-essential, e2e-supplementary]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check backend changes
+        id: changes
+        run: |
+          if git diff --quiet ${{ github.event.before }} ${{ github.sha }} -- backend/; then
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy to Cloudtype
+        if: steps.changes.outputs.backend == 'true'
+        uses: cloudtype-github-actions/deploy@43cf563907c5451c12ecc4461bdbf02e61528d1d
+        with:
+          token: ${{ secrets.CLOUDTYPE_TOKEN }}
+          project: ttw/demo-reminder
+          stage: main
+          yaml: |
+            name: demo-reminder
+            app: dockerfile
+            options:
+              ports: 8080
+              dockerfile: Dockerfile
+              env:
+                - name: SPRING_PROFILES_ACTIVE
+                  value: prod
+                - name: DB_URL
+                  secret: db-url
+                - name: DB_USERNAME
+                  secret: db-username
+                - name: DB_PASSWORD
+                  secret: db-password
+                - name: JWT_SECRET
+                  secret: jwt-secret
+              args: []
+            context:
+              git:
+                url: https://github.com/${{ github.repository }}.git
+                ref: ${{ github.sha }}
+                path: backend
+              preset: dockerfile-java
