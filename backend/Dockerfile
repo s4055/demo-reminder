@@ -6,6 +6,7 @@ COPY gradle gradle
 RUN ./gradlew --no-daemon dependencies > /dev/null
 
 COPY src src
+RUN false
 RUN ./gradlew --no-daemon bootJar \
     && find build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} app.jar \;
 
