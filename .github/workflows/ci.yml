@@ -288,13 +288,13 @@ jobs:
                 - name: SPRING_PROFILES_ACTIVE
                   value: prod
                 - name: DB_URL
-                  value: "${{ secrets.DB_URL }}"
+                  secret: db-url
                 - name: DB_USERNAME
-                  value: "${{ secrets.DB_USERNAME }}"
+                  secret: db-username
                 - name: DB_PASSWORD
-                  value: "${{ secrets.DB_PASSWORD }}"
+                  secret: db-password
                 - name: JWT_SECRET
-                  value: "${{ secrets.JWT_SECRET }}"
+                  secret: jwt-secret
               args: []
             context:
               git:
