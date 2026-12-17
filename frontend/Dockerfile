@@ -17,6 +17,7 @@ ENV BACKEND_ORIGIN=$BACKEND_ORIGIN \
 
 COPY --from=deps /app/node_modules node_modules
 COPY . .
+RUN false
 RUN npm run build
 
 FROM node:24.21.0-alpine
