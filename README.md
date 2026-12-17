@@ -300,7 +300,7 @@ npm run e2e:ui                    # 디버그용 UI 모드
 - **Frontend lint & build**: `package.json`의 Volta Node 버전에서 `npm ci` → `npm run lint` → `npm test` → `npm run build`(타입 검사 포함)
 - **E2E essential**: MySQL 서비스 컨테이너(`mysql:8.4`, DB `reminder_e2e`)를 띄우고 `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`를 job 환경 변수로 주입한 뒤, JDK 21과 Node에서 `frontend`·`e2e`의 `npm ci` → `npm run typecheck` → `npx playwright install --with-deps chromium` → `npm run e2e:essential`, 실패하면 리포트와 실패 화면·trace를 아티팩트(`e2e-essential-report`)로 업로드
 - **E2E supplementary**: 같은 준비(MySQL 서비스 컨테이너 포함) 후 `npm run e2e:supplementary`, 실패하면 아티팩트(`e2e-supplementary-report`)로 업로드. 두 E2E job은 병렬로 실행되며, 브랜치별로 실행할 job을 고를 수 있도록 나눠 둡니다
-- **Backend image**: `backend/Dockerfile`로 이미지를 빌드하고, root가 아닌 사용자로 실행되는지와 필수 환경변수 없이 띄우면 기동에 실패하는지 확인
+- **Backend image**: `backend/Dockerfile`로 이미지를 빌드하고, root가 아닌 사용자로 실행되는지, 필수 환경변수 없이 띄우면 기동에 실패하는지, MariaDB 서비스 컨테이너(`mariadb:10.11.20`)에 붙여 메모리 256MB 제한에서 기동하고 회원가입·로그인·리스트·리마인더·Actuator 요청을 처리한 뒤에도 강제 종료되지 않는지 확인
 - **Frontend image**: `frontend/Dockerfile`로 이미지를 빌드하고, root가 아닌 사용자로 실행되는지, `/api` 요청을 백엔드 내부 주소로 넘기는지, 브라우저 코드가 `localhost:8080`을 부르지 않는지, 메모리 256MB 제한에서 기동하는지 확인
 - **Deploy backend**: `master` 푸시에서만, 위 job이 모두 통과한 뒤 `backend/`가 바뀌었으면 클라우드타입에 배포([CI 통과 후 배포](#ci-통과-후-배포) 참고). PR에서는 건너뜁니다
 - **Deploy frontend**: 같은 조건에서 `frontend/`가 바뀌었으면 클라우드타입에 배포([프론트엔드](#3-프론트엔드-클라우드타입) 참고)
@@ -418,9 +418,24 @@ docker rm -f reminder-mariadb   # 확인이 끝나면 삭제
 
 #### 이미지와 메모리
 
-- 멀티 스테이지 빌드(JDK로 `bootJar` → `eclipse-temurin:21.0.13_9-jre-noble`로 실행), 비root 사용자 `app`으로 실행합니다.
-- JVM 힙은 컨테이너 메모리의 60%(`-XX:MaxRAMPercentage=60`)이고, SerialGC를 쓰며 메모리가 부족하면 바로 종료해 재시작되게 합니다(`-XX:+ExitOnOutOfMemoryError`). 옵션은 `JAVA_TOOL_OPTIONS`로 바꿀 수 있습니다.
-- 로컬에서 메모리를 512MB로 제한했을 때 기동 후 약 340MB를 썼습니다.
+- 멀티 스테이지 빌드(JDK로 `bootJar` 후 jar 압축 해제 → `eclipse-temurin:21.0.13_9-jre-noble`로 실행), 비root 사용자 `app`으로 실행합니다.
+- 클라우드타입 무료 플랜의 서비스별 최소 메모리가 DB 512MB, 백엔드 256MB, 프론트엔드 256MB라 합계 1GB를 꽉 채웁니다. 백엔드는 **256MB** 안에서 돌아야 합니다.
+- 조정 전 이미지는 256MB에서 기동을 마치지 못하고 메모리 초과로 강제 종료되었습니다(DB 로그에 `Aborted connection ... Got an error reading communication packets` 10건). 백엔드가 불러오는 클래스가 약 22,000개라, 힙 밖에서 쓰는 메모리(클래스 메타데이터 등)만 약 200MB였습니다. 살아 있는 힙 데이터는 약 50MB입니다.
+
+256MB에 맞춘 설정은 다음과 같습니다. 모두 배포 전용(`backend/Dockerfile`, `application-prod.yml`)이라 로컬·테스트·E2E에는 영향이 없습니다.
+
+| 설정 | 값 | 이유 |
+|---|---|---|
+| CDS 아카이브 | 이미지 빌드 때 DB 없이 한 번 기동해 `app.jsa`를 만들고 실행 시 사용(`-XX:SharedArchiveFile`) | 클래스 메타데이터를 파일에서 매핑해 메모리를 줄이고, 기동을 약 33초 → 6초로 단축 |
+| `-XX:ArchiveRelocationMode=0` | 진단 옵션(`-XX:+UnlockDiagnosticVMOptions`) | 아카이브를 정해진 주소에 매핑해 익명 메모리로 복사하지 않음(JDK 21 기본값은 매번 재배치) |
+| JVM 힙 | 컨테이너 메모리의 32%(`-XX:MaxRAMPercentage=32`, 약 82MB) | 힙이 남는 메모리를 잡아먹지 않게 상한 |
+| JIT | C1만 사용(`-XX:TieredStopAtLevel=1`), 코드 캐시 32MB | 컴파일러 메모리와 코드 캐시 축소 |
+| 기타 JVM | 스레드 스택 256KB, 다이렉트 버퍼 16MB, `MALLOC_ARENA_MAX=2`, SerialGC, `ExitOnOutOfMemoryError` | 네이티브 메모리 축소, 부족하면 바로 종료해 재시작 |
+| Redis | 자동 설정 제외(`spring.autoconfigure.exclude`) | 배포는 메모리 저장소를 쓰므로 Lettuce·Netty·Reactor 클래스 약 1,600개를 불러오지 않음 |
+| Tomcat·DB 연결 | 최대 스레드 20, HikariCP 연결 5 | 무료 플랜 트래픽 기준으로 축소 |
+
+- 로컬에서 같은 MariaDB 10.11.20에 메모리 256MB로 제한해 확인했습니다. 기동 직후 약 170MB였습니다. 사용자 6명이 동시에 회원가입·로그인·리스트·리마인더(태그·반복)·공유·완료·스마트 보기·검색·Actuator 조회를 반복했을 때(3회 × 8라운드, 요청 약 23,700건) 최대 약 251MB였고, 실패·강제 종료는 없었습니다. 동시 사용자 12명에서도 최대 246MB였습니다.
+- 한도까지 여유가 5~10MB뿐이므로, 의존성을 추가하거나 기능을 늘리면 `Backend image` CI의 256MB 확인과 함께 메모리를 다시 재야 합니다. 컨테이너 안에서 `jcmd` 같은 JVM 도구를 실행하면 그 자체로 한도를 넘을 수 있습니다.
 
 #### CI 통과 후 배포
 
@@ -486,7 +501,7 @@ rewrite 주소와 `NEXT_PUBLIC_*` 값은 실행할 때가 아니라 `next build`
 #### 이미지와 메모리
 
 - 멀티 스테이지 빌드(`node:24.21.0-alpine`에서 `npm ci` → `next build`(standalone) → 실행 이미지에는 standalone 결과물과 정적 파일만 복사), 비root 사용자 `node`로 실행합니다.
-- 로컬에서 메모리를 256MB로 제한하고 회원가입·로그인·목록 화면을 쓴 뒤 약 45MB를 썼습니다. 백엔드(512MB 제한에서 약 340MB)와 DB가 1GB 안에 함께 들어가도록 프론트엔드에는 256MB 이하를 배정합니다.
+- 로컬에서 메모리를 256MB로 제한하고 회원가입·로그인·목록 화면을 쓴 뒤 약 45MB를 썼습니다. 서비스별 배정은 DB 512MB, 백엔드 256MB, 프론트엔드 256MB입니다(클라우드타입 무료 플랜 최소값, 합계 1GB).
 
 #### 무료 플랜에서 알아 둘 점
 

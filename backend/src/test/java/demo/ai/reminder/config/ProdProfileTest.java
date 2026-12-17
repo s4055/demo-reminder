@@ -1,5 +1,6 @@
 package demo.ai.reminder.config;
 
+import com.zaxxer.hikari.HikariDataSource;
 import demo.ai.reminder.ReminderApplication;
 import demo.ai.reminder.security.JwtProperties;
 import demo.ai.reminder.security.LoginAttemptProperties;
@@ -11,9 +12,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.HashMap;
@@ -48,6 +51,12 @@ class ProdProfileTest {
         @Autowired
         private LoginAttemptProperties loginAttemptProperties;
 
+        @Autowired
+        private ApplicationContext applicationContext;
+
+        @Autowired
+        private HikariDataSource dataSource;
+
         @Test
         @DisplayName("prod 프로파일은 환경변수와 관계없이 Secure 쿠키와 memory 로그인 시도 기록을 쓴다")
         void prodProfile_fixesSecureCookieAndMemoryStore() {
@@ -60,6 +69,14 @@ class ProdProfileTest {
         void prodProfile_usesAppPortAndDisablesSqlDebugLog() {
             assertThat(environment.getProperty("server.port")).isEqualTo("8080");
             assertThat(environment.getProperty("logging.level.org.hibernate.SQL")).isEqualTo("info");
+        }
+
+        @Test
+        @DisplayName("prod 프로파일은 256MB 메모리에 맞춰 Redis 연결을 만들지 않고 Tomcat 스레드와 DB 연결 수를 줄인다")
+        void prodProfile_reducesMemoryFootprint() {
+            assertThat(applicationContext.getBeanNamesForType(RedisConnectionFactory.class)).isEmpty();
+            assertThat(environment.getProperty("server.tomcat.threads.max")).isEqualTo("20");
+            assertThat(dataSource.getMaximumPoolSize()).isEqualTo(5);
         }
 
         @Test
