@@ -46,6 +46,21 @@ jobs:
   backend-image:
     name: Backend image
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11.20
+        ports:
+          - 3306:3306
+        env:
+          MARIADB_DATABASE: reminder
+          MARIADB_USER: reminder
+          MARIADB_PASSWORD: image-ci-pw
+          MARIADB_ROOT_PASSWORD: image-ci-root-pw
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
 
@@ -61,6 +76,30 @@ jobs:
             echo "Image started without required variables"; exit 1
           fi
           grep -q "Required properties are not set: DB_URL, DB_USERNAME, DB_PASSWORD, JWT_SECRET" startup.log
+
+      - name: Check startup and requests within 256MB memory limit
+        run: |
+          docker run -d --name backend --network host --memory 256m --memory-swap 256m \
+            -e DB_URL=jdbc:mariadb://127.0.0.1:3306/reminder -e DB_USERNAME=reminder -e DB_PASSWORD=image-ci-pw \
+            -e JWT_SECRET=image-ci-jwt-secret-0123456789abcdef0123456789 reminder-backend:ci
+          for i in $(seq 1 90); do
+            docker logs backend 2>&1 | grep -q "Started ReminderApplication" && break
+            [ "$(docker inspect backend --format '{{.State.Status}}')" = running ] || break
+            sleep 1
+          done
+          docker logs backend 2>&1 | grep "Started ReminderApplication"
+          body='{"email":"image-ci@example.com","password":"Passw0rd!123","name":"ci"}'
+          curl -sf -X POST http://localhost:8080/api/auth/signup -H 'Content-Type: application/json' -d "$body" > /dev/null
+          token=$(curl -sf -X POST http://localhost:8080/api/auth/login -H 'Content-Type: application/json' -d "$body" | jq -r '.data.accessToken')
+          list=$(curl -sf -X POST http://localhost:8080/api/lists -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"name":"ci"}' | jq -r '.data.id')
+          curl -sf -X POST http://localhost:8080/api/reminders -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "{\"title\":\"ci\",\"listId\":$list}" > /dev/null
+          curl -sf "http://localhost:8080/api/reminders?listId=$list" -H "Authorization: Bearer $token" > /dev/null
+          curl -sf http://localhost:8090/actuator/prometheus > /dev/null
+          test "$(docker inspect backend --format '{{.State.Status}} {{.State.OOMKilled}}')" = "running false"
+
+      - name: Show backend log on failure
+        if: failure()
+        run: docker logs backend 2>&1 | tail -50 || true
 
   frontend:
     name: Frontend lint & build
