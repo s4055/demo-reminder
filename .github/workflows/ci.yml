@@ -90,6 +90,34 @@ jobs:
       - name: Build
         run: npm run build
 
+  frontend-image:
+    name: Frontend image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t reminder-frontend:ci frontend
+
+      - name: Check non-root user
+        run: test "$(docker run --rm --entrypoint id reminder-frontend:ci -u)" != "0"
+
+      - name: Check same-origin API proxy
+        run: |
+          docker run --rm --entrypoint grep reminder-frontend:ci -qF "http://demo-reminder:8080/api/:path*" .next/routes-manifest.json
+          if docker run --rm --entrypoint grep reminder-frontend:ci -rqF "localhost:8080" .next/static; then
+            echo "Client bundle still calls localhost:8080"; exit 1
+          fi
+
+      - name: Check startup within memory limit
+        run: |
+          docker run -d --name frontend --memory 256m -p 3000:3000 reminder-frontend:ci
+          for i in $(seq 1 30); do
+            curl -sf -o /dev/null http://localhost:3000/login && exit 0
+            sleep 1
+          done
+          docker logs frontend; exit 1
+
   monitoring:
     name: Monitoring config
     runs-on: ubuntu-latest
@@ -254,7 +282,7 @@ jobs:
 
   deploy-backend:
     name: Deploy backend
-    needs: [backend, backend-image, frontend, monitoring, e2e-essential, e2e-supplementary]
+    needs: [backend, backend-image, frontend, frontend-image, monitoring, e2e-essential, e2e-supplementary]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
@@ -302,3 +330,44 @@ jobs:
                 ref: ${{ github.sha }}
                 path: backend
               preset: dockerfile-java
+
+  deploy-frontend:
+    name: Deploy frontend
+    needs: [backend, backend-image, frontend, frontend-image, monitoring, e2e-essential, e2e-supplementary]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check frontend changes
+        id: changes
+        run: |
+          if git diff --quiet ${{ github.event.before }} ${{ github.sha }} -- frontend/; then
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy to Cloudtype
+        if: steps.changes.outputs.frontend == 'true'
+        uses: cloudtype-github-actions/deploy@43cf563907c5451c12ecc4461bdbf02e61528d1d
+        with:
+          token: ${{ secrets.CLOUDTYPE_TOKEN }}
+          project: ttw/demo-reminder
+          stage: main
+          yaml: |
+            name: demo-reminder-frontend
+            app: dockerfile
+            options:
+              ports: 3000
+              dockerfile: Dockerfile
+              env: []
+              args: []
+            context:
+              git:
+                url: https://github.com/${{ github.repository }}.git
+                ref: ${{ github.sha }}
+                path: frontend
+              preset: dockerfile-react

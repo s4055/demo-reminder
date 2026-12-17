@@ -301,7 +301,9 @@ npm run e2e:ui                    # 디버그용 UI 모드
 - **E2E essential**: MySQL 서비스 컨테이너(`mysql:8.4`, DB `reminder_e2e`)를 띄우고 `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`를 job 환경 변수로 주입한 뒤, JDK 21과 Node에서 `frontend`·`e2e`의 `npm ci` → `npm run typecheck` → `npx playwright install --with-deps chromium` → `npm run e2e:essential`, 실패하면 리포트와 실패 화면·trace를 아티팩트(`e2e-essential-report`)로 업로드
 - **E2E supplementary**: 같은 준비(MySQL 서비스 컨테이너 포함) 후 `npm run e2e:supplementary`, 실패하면 아티팩트(`e2e-supplementary-report`)로 업로드. 두 E2E job은 병렬로 실행되며, 브랜치별로 실행할 job을 고를 수 있도록 나눠 둡니다
 - **Backend image**: `backend/Dockerfile`로 이미지를 빌드하고, root가 아닌 사용자로 실행되는지와 필수 환경변수 없이 띄우면 기동에 실패하는지 확인
+- **Frontend image**: `frontend/Dockerfile`로 이미지를 빌드하고, root가 아닌 사용자로 실행되는지, `/api` 요청을 백엔드 내부 주소로 넘기는지, 브라우저 코드가 `localhost:8080`을 부르지 않는지, 메모리 256MB 제한에서 기동하는지 확인
 - **Deploy backend**: `master` 푸시에서만, 위 job이 모두 통과한 뒤 `backend/`가 바뀌었으면 클라우드타입에 배포([CI 통과 후 배포](#ci-통과-후-배포) 참고). PR에서는 건너뜁니다
+- **Deploy frontend**: 같은 조건에서 `frontend/`가 바뀌었으면 클라우드타입에 배포([프론트엔드](#3-프론트엔드-클라우드타입) 참고)
 
 ## 배포 (클라우드타입)
 
@@ -445,6 +447,51 @@ docker rm -f reminder-mariadb   # 확인이 끝나면 삭제
 - 매일 자동 중지되면 백엔드도 멈춥니다. 다시 쓰려면 클라우드타입 서비스 화면에서 시작합니다.
 - 로그인 시도 기록(`memory`)은 서버 메모리에 있으므로 재시작하면 초기화됩니다.
 - 배포 주소에서 확인한 결과: 회원가입 → 로그인 → 토큰 재발급 → 리마인더 저장·조회, 리프레시 쿠키 `Secure; HttpOnly; SameSite=Lax`, 외부에서 `/actuator/**` 404, 서로 다른 IP별 로그인 시도 제한과 위조 헤더로 우회 불가.
+
+### 3. 프론트엔드 (클라우드타입)
+
+프론트엔드는 `frontend/Dockerfile`로 이미지를 만들어 Next.js standalone 서버(`node server.js`)로 실행합니다. 백엔드와 마찬가지로 CI가 모두 통과한 커밋만 GitHub Actions가 배포합니다.
+
+#### 같은 출처 프록시 구조
+
+브라우저는 백엔드 주소를 모르고 프론트엔드 주소의 `/api/*`로만 요청합니다. Next.js가 이 요청을 클라우드타입 내부 주소로 백엔드에 넘깁니다.
+
+```
+브라우저 → 클라우드타입 입구 → Next.js (/api/* rewrite) → 백엔드 내부 주소 (http://demo-reminder:8080)
+```
+
+- 리프레시 쿠키가 프론트엔드와 같은 출처에 저장되므로 CORS나 서드파티 쿠키 설정이 필요 없습니다.
+- 백엔드를 공개 주소로 부르면 입구가 `X-Real-IP`를 프론트엔드 서버 IP로 덮어써 모든 사용자가 같은 IP로 보입니다. 그래서 내부 주소로 부릅니다.
+- Next.js rewrite는 들어온 헤더를 그대로 넘기므로, 입구가 넣은 `X-Real-IP`가 백엔드까지 전달됩니다. 프론트엔드는 사설망 대역에서 백엔드로 접속하므로 백엔드의 신뢰할 프록시 설정을 바꾸지 않아도 됩니다. 클라이언트가 보낸 `X-Forwarded-For`·`Forwarded`는 백엔드가 읽지 않습니다([클라이언트 IP](#클라이언트-ip)).
+- 백엔드가 멈춰 있으면 rewrite가 500을 돌려주고, 화면은 "서버에 연결하지 못했습니다" 안내와 다시 시도 버튼을 보여 줍니다. 백엔드를 다시 시작한 뒤 다시 시도하면 로그인 상태 그대로 돌아옵니다.
+- 로컬과 E2E는 `BACKEND_ORIGIN` 없이 빌드하므로 rewrite가 없고, 지금처럼 `http://localhost:8080`으로 직접 요청합니다.
+
+#### 준비 순서
+
+1. 백엔드가 배포되어 있어야 합니다. 내부 주소는 클라우드타입 규칙대로 "서비스 이름:포트"(`demo-reminder:8080`)입니다.
+2. 프로젝트에 **Dockerfile** 템플릿으로 서비스 `demo-reminder-frontend`를 만듭니다. 서브 디렉토리 `frontend`, Port `3000`, Start commands는 비워 둡니다.
+3. `master`에 `frontend/` 변경이 들어가면 CI 통과 후 자동으로 배포됩니다. 서비스 설정은 워크플로(`deploy-frontend`)가 배포할 때마다 덮어씁니다.
+
+#### 환경변수
+
+rewrite 주소와 `NEXT_PUBLIC_*` 값은 실행할 때가 아니라 `next build` 때 정해지므로, 실행 환경변수(ENV)가 아니라 빌드 인자(ARG)로 받습니다. 기본값이 배포에 맞춰져 있어 따로 넣지 않아도 됩니다.
+
+| 빌드 인자 | 기본값 | 설명 |
+|---|---|---|
+| `BACKEND_ORIGIN` | `http://demo-reminder:8080` | `/api/*`를 넘길 백엔드 내부 주소. 백엔드 서비스 이름을 바꾸면 클라우드타입 Build arguments로 덮어씁니다 |
+| `NEXT_PUBLIC_API_BASE_URL` | (빈 값) | 빈 값이면 브라우저가 같은 출처(`/api/*`)로 요청합니다. 값이 없을 때(로컬)는 `http://localhost:8080` |
+
+`NEXT_PUBLIC_FARO_URL`은 넣지 않습니다. 배포에서는 Faro를 켜지 않습니다.
+
+#### 이미지와 메모리
+
+- 멀티 스테이지 빌드(`node:24.21.0-alpine`에서 `npm ci` → `next build`(standalone) → 실행 이미지에는 standalone 결과물과 정적 파일만 복사), 비root 사용자 `node`로 실행합니다.
+- 로컬에서 메모리를 256MB로 제한하고 회원가입·로그인·목록 화면을 쓴 뒤 약 45MB를 썼습니다. 백엔드(512MB 제한에서 약 340MB)와 DB가 1GB 안에 함께 들어가도록 프론트엔드에는 256MB 이하를 배정합니다.
+
+#### 무료 플랜에서 알아 둘 점
+
+- 매일 자동 중지되면 세 서비스가 모두 멈춥니다. 클라우드타입 서비스 화면에서 DB → 백엔드 → 프론트엔드 순서로 시작합니다.
+- 프론트엔드만 떠 있고 백엔드가 멈춰 있으면 화면에 "서버에 연결하지 못했습니다"가 보입니다. 백엔드를 시작한 뒤 다시 시도를 누르면 됩니다.
 
 ## API 명세
 
