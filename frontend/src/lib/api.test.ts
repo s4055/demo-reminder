@@ -300,3 +300,28 @@ describe("ApiError retryAfterSeconds", () => {
     expect((error as InstanceType<ApiModule["ApiError"]>).retryAfterSeconds).toBeUndefined()
   })
 })
+
+describe("API base URL", () => {
+  async function requestedUrl(): Promise<string> {
+    const fetchMock = vi.fn<typeof fetch>(async () => success(null))
+    vi.stubGlobal("fetch", fetchMock)
+    vi.resetModules()
+    const freshApi = await import("@/lib/api")
+
+    await freshApi.apiRequest("/api/lists")
+
+    return String(fetchMock.mock.calls[0][0])
+  }
+
+  it("requestsLocalBackendWhenBaseUrlUnset", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", undefined)
+
+    await expect(requestedUrl()).resolves.toBe("http://localhost:8080/api/lists")
+  })
+
+  it("requestsSameOriginWhenBaseUrlEmpty", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "")
+
+    await expect(requestedUrl()).resolves.toBe("/api/lists")
+  })
+})

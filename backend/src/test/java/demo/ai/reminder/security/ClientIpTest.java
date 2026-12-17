@@ -55,6 +55,25 @@ class ClientIpTest {
         }
 
         @Test
+        @DisplayName("프론트엔드 프록시를 거친 요청은 입구가 붙인 X-Real-IP 기준으로 제한하므로 프록시가 더한 헤더나 위조한 원래 주소로 우회할 수 없다")
+        void login_throughFrontendProxyWithForgedHeaders_isLimitedByRealIp() throws Exception {
+            String realIp = "198.51.100.15";
+
+            failLogin(port, throughFrontendProxy(realIp, "203.0.113.11"));
+            failLogin(port, throughFrontendProxy(realIp, "203.0.113.12"));
+
+            assertThat(failLogin(port, throughFrontendProxy(realIp, "203.0.113.13"))).isEqualTo(TOO_MANY_REQUESTS);
+        }
+
+        private static Map<String, String> throughFrontendProxy(String realIp, String forgedIp) {
+            return Map.of(
+                    "X-Real-IP", realIp,
+                    "X-Original-Forwarded-For", forgedIp,
+                    "X-Forwarded-For", forgedIp + ", 10.0.0.5",
+                    "X-Forwarded-Host", "frontend.example.com");
+        }
+
+        @Test
         @DisplayName("신뢰할 프록시가 알려준 IP가 다르면 로그인 시도 제한을 따로 받는다")
         void login_fromDifferentRealIps_isLimitedSeparately() throws Exception {
             Map<String, String> blockedClient = Map.of("X-Real-IP", "198.51.100.20");
